@@ -464,7 +464,7 @@ function resultSnippet(hits: Map<string, SearchHit>, id: string): TextSegment[] 
 }
 
 .search-hit {
-  background: #fde68a;
+  background: light-dark(#fde68a, #382d00);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
@@ -525,13 +525,13 @@ function resultSnippet(hits: Map<string, SearchHit>, id: string): TextSegment[] 
 }
 
 .workflow-item-icon.feature-source-note {
-  background: #fdefc3;
-  color: #8a5a00;
+  background: light-dark(#fdefc3, #362a00);
+  color: light-dark(#8a5a00, #e8b36c);
 }
 
 .workflow-source-chip.feature-source-note {
-  background: #fdefc3;
-  color: #8a5a00;
+  background: light-dark(#fdefc3, #362a00);
+  color: light-dark(#8a5a00, #e8b36c);
 }
 
 .queue-title {
@@ -596,74 +596,74 @@ function resultSnippet(hits: Map<string, SearchHit>, id: string): TextSegment[] 
 }
 
 .workflow-item-icon.source-quick-read {
-  background: rgba(147, 197, 253, 0.5);
+  background: light-dark(rgba(147, 197, 253, 0.5), rgba(24, 56, 89, 0.5));
   color: var(--primary-hover);
 }
 
 .workflow-item-icon.source-deep-dive {
-  background: rgba(199, 210, 254, 0.5);
-  color: #4338ca;
+  background: light-dark(rgba(199, 210, 254, 0.5), rgba(39, 46, 82, 0.5));
+  color: light-dark(#4338ca, #adb8fe);
 }
 
 .workflow-item-icon.source-custom {
   background:
     rgba(20, 184, 166, 0.28),
-    radial-gradient(circle at 85% 12%, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0) 34%);
+    radial-gradient(circle at 85% 12%, light-dark(rgba(255, 255, 255, 0.68), rgba(30, 31, 36, 0.68)) 0%, light-dark(rgba(255, 255, 255, 0), rgba(30, 31, 36, 0)) 34%);
   border: 1px solid rgba(13, 148, 136, 0.28);
-  color: #0f766e;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .workflow-item-icon.feature-source-cyan {
-  background: rgba(165, 243, 252, 0.5);
-  color: #0e7490;
+  background: light-dark(rgba(165, 243, 252, 0.5), rgba(0, 54, 59, 0.5));
+  color: light-dark(#0e7490, #75cbea);
 }
 
 .workflow-item-icon.feature-source-amber {
-  background: rgba(253, 230, 138, 0.5);
-  color: #b45309;
+  background: light-dark(rgba(253, 230, 138, 0.5), rgba(56, 45, 0, 0.5));
+  color: light-dark(#b45309, #fea574);
 }
 
 .workflow-item-icon.feature-source-indigo {
-  background: rgba(199, 210, 254, 0.5);
-  color: #4338ca;
+  background: light-dark(rgba(199, 210, 254, 0.5), rgba(39, 46, 82, 0.5));
+  color: light-dark(#4338ca, #adb8fe);
 }
 
 .workflow-item-icon.feature-source-green {
-  background: rgba(187, 247, 208, 0.55);
-  color: #15803d;
+  background: light-dark(rgba(187, 247, 208, 0.55), rgba(3, 55, 30, 0.55));
+  color: light-dark(#15803d, #7cd591);
 }
 
 .workflow-item-icon.feature-source-teal {
-  background: rgba(153, 246, 228, 0.5);
-  color: #0f766e;
+  background: light-dark(rgba(153, 246, 228, 0.5), rgba(0, 56, 48, 0.5));
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .workflow-item-icon.feature-source-purple {
-  background: rgba(233, 213, 255, 0.55);
-  color: #7e22ce;
+  background: light-dark(rgba(233, 213, 255, 0.55), rgba(55, 38, 72, 0.55));
+  color: light-dark(#7e22ce, #ccabfd);
 }
 
 .workflow-item-icon.feature-source-rose {
-  background: rgba(254, 205, 211, 0.55);
-  color: #be123c;
+  background: light-dark(rgba(254, 205, 211, 0.55), rgba(73, 34, 41, 0.55));
+  color: light-dark(#be123c, #fda0a4);
 }
 
 .workflow-item-icon.feature-source-blue {
-  background: rgba(147, 197, 253, 0.5);
+  background: light-dark(rgba(147, 197, 253, 0.5), rgba(24, 56, 89, 0.5));
   color: var(--primary-hover);
 }
 
 .workflow-item-icon.feature-source-orange {
-  background: rgba(254, 215, 170, 0.6);
-  color: #c2410c;
+  background: light-dark(rgba(254, 215, 170, 0.6), rgba(69, 40, 0, 0.6));
+  color: light-dark(#c2410c, #ffa385);
 }
 
 .workflow-item-icon.feature-source-custom {
   background:
     rgba(20, 184, 166, 0.28),
-    radial-gradient(circle at 85% 12%, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0) 34%);
+    radial-gradient(circle at 85% 12%, light-dark(rgba(255, 255, 255, 0.68), rgba(30, 31, 36, 0.68)) 0%, light-dark(rgba(255, 255, 255, 0), rgba(30, 31, 36, 0)) 34%);
   border: 1px solid rgba(13, 148, 136, 0.28);
-  color: #0f766e;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .workflow-item-info {
@@ -708,76 +708,74 @@ function resultSnippet(hits: Map<string, SearchHit>, id: string): TextSegment[] 
 }
 
 .workflow-source-chip.source-quick-read {
-  background: rgba(147, 197, 253, 0.42);
+  background: light-dark(rgba(147, 197, 253, 0.42), rgba(24, 56, 89, 0.42));
   color: var(--primary-hover);
 }
 
 .workflow-source-chip.source-deep-dive {
-  background: rgba(199, 210, 254, 0.55);
-  color: #4338ca;
+  background: light-dark(rgba(199, 210, 254, 0.55), rgba(39, 46, 82, 0.55));
+  color: light-dark(#4338ca, #adb8fe);
 }
 
 .workflow-source-chip.source-custom {
   background:
     rgba(20, 184, 166, 0.2),
-    radial-gradient(circle at 86% 12%, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0) 36%);
+    radial-gradient(circle at 86% 12%, light-dark(rgba(255, 255, 255, 0.7), rgba(30, 31, 36, 0.7)) 0%, light-dark(rgba(255, 255, 255, 0), rgba(30, 31, 36, 0)) 36%);
   border: 1px solid rgba(13, 148, 136, 0.22);
-  color: #0f766e;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-  letter-spacing: 0;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .workflow-source-chip.feature-source-cyan {
-  background: rgba(165, 243, 252, 0.44);
-  color: #0e7490;
+  background: light-dark(rgba(165, 243, 252, 0.44), rgba(0, 54, 59, 0.44));
+  color: light-dark(#0e7490, #75cbea);
 }
 
 .workflow-source-chip.feature-source-amber {
-  background: rgba(253, 230, 138, 0.5);
-  color: #b45309;
+  background: light-dark(rgba(253, 230, 138, 0.5), rgba(56, 45, 0, 0.5));
+  color: light-dark(#b45309, #fea574);
 }
 
 .workflow-source-chip.feature-source-indigo {
-  background: rgba(199, 210, 254, 0.55);
-  color: #4338ca;
+  background: light-dark(rgba(199, 210, 254, 0.55), rgba(39, 46, 82, 0.55));
+  color: light-dark(#4338ca, #adb8fe);
 }
 
 .workflow-source-chip.feature-source-green {
-  background: rgba(187, 247, 208, 0.55);
-  color: #15803d;
+  background: light-dark(rgba(187, 247, 208, 0.55), rgba(3, 55, 30, 0.55));
+  color: light-dark(#15803d, #7cd591);
 }
 
 .workflow-source-chip.feature-source-teal {
-  background: rgba(153, 246, 228, 0.52);
-  color: #0f766e;
+  background: light-dark(rgba(153, 246, 228, 0.52), rgba(0, 56, 48, 0.52));
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .workflow-source-chip.feature-source-purple {
-  background: rgba(233, 213, 255, 0.58);
-  color: #7e22ce;
+  background: light-dark(rgba(233, 213, 255, 0.58), rgba(55, 38, 72, 0.58));
+  color: light-dark(#7e22ce, #ccabfd);
 }
 
 .workflow-source-chip.feature-source-rose {
-  background: rgba(254, 205, 211, 0.58);
-  color: #be123c;
+  background: light-dark(rgba(254, 205, 211, 0.58), rgba(73, 34, 41, 0.58));
+  color: light-dark(#be123c, #fda0a4);
 }
 
 .workflow-source-chip.feature-source-blue {
-  background: rgba(147, 197, 253, 0.42);
+  background: light-dark(rgba(147, 197, 253, 0.42), rgba(24, 56, 89, 0.42));
   color: var(--primary-hover);
 }
 
 .workflow-source-chip.feature-source-orange {
-  background: rgba(254, 215, 170, 0.58);
-  color: #c2410c;
+  background: light-dark(rgba(254, 215, 170, 0.58), rgba(69, 40, 0, 0.58));
+  color: light-dark(#c2410c, #ffa385);
 }
 
 .workflow-source-chip.feature-source-custom {
   background:
     rgba(20, 184, 166, 0.2),
-    radial-gradient(circle at 86% 12%, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0) 36%);
+    radial-gradient(circle at 86% 12%, light-dark(rgba(255, 255, 255, 0.7), rgba(30, 31, 36, 0.7)) 0%, light-dark(rgba(255, 255, 255, 0), rgba(30, 31, 36, 0)) 36%);
   border: 1px solid rgba(13, 148, 136, 0.22);
-  color: #0f766e;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .workflow-item-time {
@@ -821,7 +819,7 @@ function resultSnippet(hits: Map<string, SearchHit>, id: string): TextSegment[] 
 
 .workflow-status-badge.status-cancelling {
   background: rgba(245, 158, 11, 0.15);
-  color: #d97706;
+  color: light-dark(#d97706, #fca864);
   position: relative;
 }
 
@@ -934,7 +932,7 @@ function resultSnippet(hits: Map<string, SearchHit>, id: string): TextSegment[] 
 
 .workflow-stop-btn:hover {
   background: rgba(245, 158, 11, 0.12);
-  color: #d97706;
+  color: light-dark(#d97706, #fca864);
 }
 
 .workflow-delete-btn:hover {

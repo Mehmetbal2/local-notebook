@@ -205,7 +205,7 @@ async function importSelected() {
   padding: 6px 14px;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: #fff;
   font-size: 12.5px;
   font-weight: 500;
@@ -298,14 +298,14 @@ async function importSelected() {
 }
 
 .rs-badge.full {
-  background: #dcfae6;
-  color: #067647;
+  background: light-dark(#dcfae6, #173122);
+  color: light-dark(#067647, #79d4a0);
 }
 
 .rs-badge.abstract,
 .rs-badge.muted {
-  background: #f2f4f7;
-  color: #475467;
+  background: light-dark(#f2f4f7, #292a2d);
+  color: light-dark(#475467, #b0bfd5);
 }
 
 .rs-badge.added {
@@ -316,6 +316,6 @@ async function importSelected() {
 .rs-error {
   margin: 4px 0 0;
   font-size: 12px;
-  color: #b42318;
+  color: light-dark(#b42318, #fda294);
 }
 </style>

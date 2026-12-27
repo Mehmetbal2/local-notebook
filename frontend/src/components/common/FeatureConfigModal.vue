@@ -292,7 +292,7 @@ useEscapeClose(() => props.visible, () => handleCancel())
 
 .select-all-checkbox.checked,
 .select-all-checkbox.indeterminate {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
@@ -341,7 +341,7 @@ useEscapeClose(() => props.visible, () => handleCancel())
 }
 
 .file-checkbox.checked {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
@@ -357,7 +357,7 @@ useEscapeClose(() => props.visible, () => handleCancel())
 }
 
 .file-icon.audio {
-  color: #9333ea;
+  color: light-dark(#9333ea, #ccabfd);
 }
 
 .file-icon.document {
@@ -468,12 +468,12 @@ useEscapeClose(() => props.visible, () => handleCancel())
 }
 
 .feature-config-btn.confirm {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
 }
 
 .feature-config-btn.confirm:hover {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 .modal-enter-active,

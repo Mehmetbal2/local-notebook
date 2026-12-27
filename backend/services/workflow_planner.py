@@ -12,7 +12,6 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from sqlalchemy import select
 
 import config
-import kosong
 from agent.capabilities import (
     SECTION_TOOL_CLASSES,
     SOURCE_TOOL_CLASSES,
@@ -20,10 +19,14 @@ from agent.capabilities import (
     TOOL_WEB_SEARCH,
 )
 from agent.tools.query_knowledge_base import CitationState
+from kosong.chat_provider import ChatProviderError
 from kosong.message import Message
 from kosong.tooling.simple import SimpleToolset
+from services.context_window import SYSTEM_NOTICE_PREFIX
 from services.llm_provider import create_llm_chat_provider
+from services.resilient_step import resilient_step
 from services.usage_service import record_model_usage
+from utils.errors import UserFacingError, public_error_message, user_error_message
 from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger("service.workflow_planner")
@@ -285,14 +288,14 @@ async def generate_workflow_title(
     """Generate the workflow title from the user's requirements and the selected sources."""
     api_key, base_url, model, api_format = await config.resolve_llm_provider_config()
     if not api_key or not model:
-        raise RuntimeError(ui_msg("report_title_llm_missing"))
+        raise UserFacingError(ui_msg("report_title_llm_missing"))
 
     user_req = (custom_prompt or "").strip()
     if not user_req:
-        raise ValueError(ui_msg("report_title_prompt_missing"))
+        raise UserFacingError(ui_msg("report_title_prompt_missing"))
     title_language = (output_language or "").strip()
     if not title_language:
-        raise ValueError(ui_msg("report_title_language_missing"))
+        raise UserFacingError(ui_msg("report_title_language_missing"))
 
     project_name = ""
     source_overview = ""
@@ -322,8 +325,11 @@ async def generate_workflow_title(
     for attempt in range(1, _TITLE_MAX_ATTEMPTS + 1):
         if cancellation_check:
             await cancellation_check()
-        result = await kosong.step(
+        result = await resilient_step(
             chat_provider=chat_provider,
+            base_url=base_url,
+            model=model,
+            max_output=_TITLE_MAX_TOKENS,
             system_prompt=_TITLE_SYSTEM_PROMPT,
             toolset=SimpleToolset([]),
             history=[Message(
@@ -348,7 +354,7 @@ async def generate_workflow_title(
         logger.warning("[planner] title generation returned empty response attempt=%d/%d", attempt, _TITLE_MAX_ATTEMPTS)
         retry_note = "The previous attempt returned empty content. You must output a non-empty title.\n\n"
 
-    raise RuntimeError(ui_msg("report_title_empty", attempts=_TITLE_MAX_ATTEMPTS))
+    raise UserFacingError(ui_msg("report_title_empty", attempts=_TITLE_MAX_ATTEMPTS))
 
 
 async def _build_planner_tools(citation_state: CitationState):
@@ -402,14 +408,17 @@ async def _llm_plan_turn(
             history.append(Message(
                 role="user",
                 content=(
-                    "[System notice] The planner tool-call limit has been reached. "
+                    f"{SYSTEM_NOTICE_PREFIX} The planner tool-call limit has been reached. "
                     "Return the final plan JSON now using the information already available. "
                     "Tools are disabled now; do not call more tools."
                 ),
             ))
 
-        result = await kosong.step(
+        result = await resilient_step(
             chat_provider=chat_provider,
+            base_url=base_url,
+            model=model,
+            max_output=_PLANNER_MAX_TOKENS,
             system_prompt=_planner_system_prompt(),
             toolset=SimpleToolset([]) if is_final or not enable_tools else toolset,
             history=history,
@@ -718,6 +727,17 @@ def _build_json_correction_message(error: Exception, required_shape: str) -> str
     )
 
 
+def _raise_model_failure(exc: Exception) -> None:
+    """A model that cannot be reached will not plan better when asked for other JSON."""
+    if isinstance(exc, ChatProviderError):
+        raise UserFacingError(ui_msg("plan_model_failed", error=public_error_message(exc))) from exc
+
+
+def _plan_problem(exc: Exception) -> str:
+    # ValueErrors are this module's own checks of the plan; anything else is only named by kind.
+    return str(exc) if isinstance(exc, ValueError) else user_error_message(exc)
+
+
 async def plan_workflow(
     project_id: str,
     custom_prompt: Optional[str],
@@ -730,7 +750,7 @@ async def plan_workflow(
     """Plan the report. Returns {"steps": [...]}."""
     api_key, base_url, model, api_format = await config.resolve_llm_provider_config()
     if not api_key or not model:
-        raise RuntimeError(ui_msg("plan_llm_missing"))
+        raise UserFacingError(ui_msg("plan_llm_missing"))
 
     if cancellation_check:
         await cancellation_check()
@@ -740,13 +760,13 @@ async def plan_workflow(
 
     user_req = (custom_prompt or "").strip()
     if not user_req:
-        raise ValueError(ui_msg("plan_prompt_missing"))
+        raise UserFacingError(ui_msg("plan_prompt_missing"))
     required_language = (output_language or "").strip()
     if not required_language:
-        raise ValueError(ui_msg("plan_language_missing"))
+        raise UserFacingError(ui_msg("plan_language_missing"))
     report_title = (report_title or "").strip()
     if not report_title:
-        raise ValueError(ui_msg("plan_title_missing"))
+        raise UserFacingError(ui_msg("plan_title_missing"))
 
     structure_prompt = f"""Project name: {project_name}
 
@@ -771,7 +791,6 @@ Plan the report section structure first. Use tools first if the source overview 
     history: List[Message] = [Message(role="user", content=structure_prompt)]
 
     steps: List[Dict[str, Any]] = []
-    last_error: Exception | None = None
 
     for attempt in range(1, _PLANNER_MAX_ATTEMPTS + 1):
         raw: str | None = None
@@ -800,11 +819,11 @@ Plan the report section structure first. Use tools first if the source overview 
         except Exception as e:
             if _is_cancellation_exception(e):
                 raise
-            last_error = e
+            _raise_model_failure(e)
             logger.warning("[planner] structure attempt %d/%d failed project=%s: %s", attempt, _PLANNER_MAX_ATTEMPTS, project_id, e)
             _log_planner_raw_response(raw, level=logging.WARNING)
             if attempt >= _PLANNER_MAX_ATTEMPTS:
-                raise RuntimeError(ui_msg("plan_structure_failed", attempts=_PLANNER_MAX_ATTEMPTS, error=e)) from e
+                raise UserFacingError(ui_msg("plan_structure_failed", attempts=_PLANNER_MAX_ATTEMPTS, error=_plan_problem(e))) from e
             history.append(Message(
                 role="user",
                 content=_build_json_correction_message(e, _STRUCTURE_OUTPUT_REQUIREMENTS.strip()),
@@ -849,11 +868,11 @@ Now plan generation prerequisites between these steps.
         except Exception as e:
             if _is_cancellation_exception(e):
                 raise
-            last_error = e
+            _raise_model_failure(e)
             logger.warning("[planner] dependency attempt %d/%d failed project=%s: %s", attempt, _PLANNER_MAX_ATTEMPTS, project_id, e)
             _log_planner_raw_response(raw, level=logging.WARNING)
             if attempt >= _PLANNER_MAX_ATTEMPTS:
-                raise RuntimeError(ui_msg("plan_dependency_failed", attempts=_PLANNER_MAX_ATTEMPTS, error=e)) from e
+                raise UserFacingError(ui_msg("plan_dependency_failed", attempts=_PLANNER_MAX_ATTEMPTS, error=_plan_problem(e))) from e
             dependency_history.append(Message(
                 role="user",
                 content=_build_json_correction_message(e, _DEPENDENCY_OUTPUT_REQUIREMENTS.strip()),
@@ -880,10 +899,9 @@ Now plan generation prerequisites between these steps.
         except Exception as e:
             if _is_cancellation_exception(e):
                 raise
-            last_error = e
             logger.warning("[planner] final validation attempt %d/%d failed project=%s: %s", attempt, _PLANNER_MAX_ATTEMPTS, project_id, e)
             if attempt >= _PLANNER_MAX_ATTEMPTS:
-                raise RuntimeError(ui_msg("plan_validation_failed", attempts=_PLANNER_MAX_ATTEMPTS, error=e)) from e
+                raise UserFacingError(ui_msg("plan_validation_failed", attempts=_PLANNER_MAX_ATTEMPTS, error=_plan_problem(e))) from e
             history.append(Message(
                 role="user",
                 content=_build_json_correction_message(
@@ -918,7 +936,8 @@ Now plan generation prerequisites between these steps.
             except Exception as turn_error:
                 if _is_cancellation_exception(turn_error):
                     raise
+                _raise_model_failure(turn_error)
+                logger.warning("[planner] correction turn failed project=%s: %s", project_id, turn_error)
                 plan = {}
-                last_error = turn_error
 
-    raise RuntimeError(str(last_error) or ui_msg("unknown_error")) from last_error
+    raise AssertionError("unreachable: the last attempt returns or raises")

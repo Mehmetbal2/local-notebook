@@ -51,7 +51,7 @@ const emit = defineEmits<{
 }
 
 .copy-panel-content {
-  background: white;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
@@ -84,7 +84,7 @@ const emit = defineEmits<{
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   border: none;
   border-radius: 4px;
@@ -94,7 +94,7 @@ const emit = defineEmits<{
 }
 
 .copy-panel-actions .copy-btn:hover {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 .copy-panel-actions .close-btn {

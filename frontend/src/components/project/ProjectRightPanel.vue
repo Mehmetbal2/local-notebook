@@ -560,7 +560,7 @@ function handleCollapsedReportsClick() {
 }
 
 .tool-card--blue {
-  background: rgba(147, 197, 253, 0.5);
+  background: light-dark(rgba(147, 197, 253, 0.5), rgba(24, 56, 89, 0.5));
 }
 
 .tool-card--blue .tool-card-icon,
@@ -569,81 +569,81 @@ function handleCollapsedReportsClick() {
 }
 
 .tool-card--cyan {
-  background: rgba(165, 243, 252, 0.5);
+  background: light-dark(rgba(165, 243, 252, 0.5), rgba(0, 54, 59, 0.5));
 }
 
 .tool-card--cyan .tool-card-icon,
 .tool-card--cyan .tool-card-title {
-  color: #0e7490;
+  color: light-dark(#0e7490, #75cbea);
 }
 
 .tool-card--amber {
-  background: rgba(253, 230, 138, 0.5);
+  background: light-dark(rgba(253, 230, 138, 0.5), rgba(56, 45, 0, 0.5));
 }
 
 .tool-card--amber .tool-card-icon,
 .tool-card--amber .tool-card-title {
-  color: #b45309;
+  color: light-dark(#b45309, #fea574);
 }
 
 .tool-card--indigo {
-  background: rgba(199, 210, 254, 0.5);
+  background: light-dark(rgba(199, 210, 254, 0.5), rgba(39, 46, 82, 0.5));
 }
 
 .tool-card--indigo .tool-card-icon,
 .tool-card--indigo .tool-card-title {
-  color: #4338ca;
+  color: light-dark(#4338ca, #adb8fe);
 }
 
 .tool-card--green {
-  background: rgba(187, 247, 208, 0.55);
+  background: light-dark(rgba(187, 247, 208, 0.55), rgba(3, 55, 30, 0.55));
 }
 
 .tool-card--green .tool-card-icon,
 .tool-card--green .tool-card-title {
-  color: #15803d;
+  color: light-dark(#15803d, #7cd591);
 }
 
 .tool-card--teal {
-  background: rgba(153, 246, 228, 0.5);
+  background: light-dark(rgba(153, 246, 228, 0.5), rgba(0, 56, 48, 0.5));
 }
 
 .tool-card--teal .tool-card-icon,
 .tool-card--teal .tool-card-title {
-  color: #0f766e;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .tool-card--purple {
-  background: rgba(233, 213, 255, 0.55);
+  background: light-dark(rgba(233, 213, 255, 0.55), rgba(55, 38, 72, 0.55));
 }
 
 .tool-card--purple .tool-card-icon,
 .tool-card--purple .tool-card-title {
-  color: #7e22ce;
+  color: light-dark(#7e22ce, #ccabfd);
 }
 
 .tool-card--rose {
-  background: rgba(254, 205, 211, 0.55);
+  background: light-dark(rgba(254, 205, 211, 0.55), rgba(73, 34, 41, 0.55));
 }
 
 .tool-card--rose .tool-card-icon,
 .tool-card--rose .tool-card-title {
-  color: #be123c;
+  color: light-dark(#be123c, #fda0a4);
 }
 
 .tool-card--orange {
-  background: rgba(254, 215, 170, 0.6);
+  background: light-dark(rgba(254, 215, 170, 0.6), rgba(69, 40, 0, 0.6));
 }
 
 .tool-card--orange .tool-card-icon,
 .tool-card--orange .tool-card-title {
-  color: #c2410c;
+  color: light-dark(#c2410c, #ffa385);
 }
 
 .tool-card--custom {
   background:
     rgba(20, 184, 166, 0.28),
-    radial-gradient(circle at 85% 12%, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0) 34%);
+    radial-gradient(circle at 85% 12%, light-dark(rgba(255, 255, 255, 0.68), rgba(30, 31, 36, 0.68)) 0%, light-dark(rgba(255, 255, 255, 0), rgba(30, 31, 36, 0)) 34%);
   border: 1px solid rgba(13, 148, 136, 0.28);
 }
 
@@ -657,14 +657,11 @@ function handleCollapsedReportsClick() {
 }
 
 .tool-card--custom .tool-card-icon {
-  color: #0f766e;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .tool-card--custom .tool-card-title {
-  color: #0f766e;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-  font-weight: 650;
-  letter-spacing: 0;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .tool-grid.oneclick .tool-card--custom:hover:not(.disabled) {

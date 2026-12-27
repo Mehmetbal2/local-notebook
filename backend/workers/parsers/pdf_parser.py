@@ -95,7 +95,7 @@ class PDFParser(BaseParser):
         img_path_mapping: dict = {}
 
         if not result.success:
-            raise RuntimeError(ui_msg("ocr_parse_failed", error=result.error_message))
+            raise UserFacingError(ui_msg("ocr_parse_failed", error=result.error_message))
 
         blocks = []
         extracted_images = []

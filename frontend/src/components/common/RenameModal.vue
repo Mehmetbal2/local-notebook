@@ -148,7 +148,7 @@ function handleConfirm() {
   padding: 10px 20px;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   cursor: pointer;
   font-size: 14px;

@@ -8,6 +8,7 @@ from models.project import Project
 from models.session import Session
 from models.user import User
 from models.workflow import Workflow
+from utils.i18n import msg as ui_msg
 
 
 async def require_project(
@@ -23,7 +24,7 @@ async def require_project(
     )
     project = result.scalar_one_or_none()
     if not project:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ui_msg("project_not_found"))
     return project
 
 
@@ -43,7 +44,7 @@ async def require_file(
     result = await db.execute(query)
     db_file = result.scalar_one_or_none()
     if not db_file:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ui_msg("source_not_found"))
     return db_file
 
 
@@ -59,7 +60,7 @@ async def require_session(
     )
     session = result.scalar_one_or_none()
     if not session:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ui_msg("session_not_found"))
     return session
 
 
@@ -80,5 +81,5 @@ async def require_workflow(
     result = await db.execute(query)
     workflow = result.scalar_one_or_none()
     if not workflow:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workflow not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ui_msg("report_not_found"))
     return workflow

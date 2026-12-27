@@ -287,8 +287,8 @@ onBeforeUnmount(() => {
   min-height: 48px;
   padding: 4px 8px 4px 4px;
   border-radius: 999px;
-  background: var(--bg-white, #fff);
-  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+  background: var(--bg-white);
+  border: 1px solid var(--border-color);
   color: var(--text-primary);
 }
 
@@ -308,7 +308,7 @@ onBeforeUnmount(() => {
 }
 
 .ap-btn:hover {
-  background: var(--bg-hover, rgba(0, 0, 0, 0.06));
+  background: var(--bg-hover);
 }
 
 .ap-btn:focus-visible,
@@ -321,12 +321,12 @@ onBeforeUnmount(() => {
 .ap-play {
   width: 40px;
   height: 40px;
-  background: var(--primary-color, #0b57d0);
+  background: var(--primary-fill);
   color: #fff;
 }
 
 .ap-play:hover {
-  background: var(--primary-hover, #0842a0);
+  background: var(--primary-hover);
 }
 
 .ap-skip {
@@ -363,19 +363,19 @@ onBeforeUnmount(() => {
 .ap-seek::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(to right, var(--primary-color, #0b57d0) var(--progress), var(--border-strong, #c4c7c5) var(--progress));
+  background: linear-gradient(to right, var(--primary-fill) var(--progress), var(--border-strong) var(--progress));
 }
 
 .ap-seek::-moz-range-track {
   height: 4px;
   border-radius: 999px;
-  background: var(--border-strong, #c4c7c5);
+  background: var(--border-strong);
 }
 
 .ap-seek::-moz-range-progress {
   height: 4px;
   border-radius: 999px;
-  background: var(--primary-color, #0b57d0);
+  background: var(--primary-fill);
 }
 
 .ap-seek::-webkit-slider-thumb {
@@ -385,7 +385,7 @@ onBeforeUnmount(() => {
   margin-top: -5px;
   border: none;
   border-radius: 50%;
-  background: var(--primary-color, #0b57d0);
+  background: var(--primary-fill);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   transition: transform var(--duration-fast, 0.15s);
 }
@@ -395,7 +395,7 @@ onBeforeUnmount(() => {
   height: 14px;
   border: none;
   border-radius: 50%;
-  background: var(--primary-color, #0b57d0);
+  background: var(--primary-fill);
 }
 
 .ap-seek:hover::-webkit-slider-thumb,
@@ -412,7 +412,7 @@ onBeforeUnmount(() => {
   min-width: 48px;
   height: 30px;
   padding: 0 10px;
-  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  border: 1px solid var(--border-color);
   border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
@@ -423,13 +423,13 @@ onBeforeUnmount(() => {
 }
 
 .ap-rate-btn:hover {
-  background: var(--bg-hover, rgba(0, 0, 0, 0.06));
+  background: var(--bg-hover);
 }
 
 .ap-rate-btn.active {
   border-color: transparent;
-  background: var(--primary-soft, #d3e3fd);
-  color: var(--primary-color, #0b57d0);
+  background: var(--primary-soft);
+  color: var(--primary-color);
 }
 
 .ap-rate-menu {
@@ -442,9 +442,9 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: 6px;
   border-radius: var(--radius-md, 12px);
-  background: var(--bg-white, #fff);
+  background: var(--bg-white);
   box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.16));
-  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+  border: 1px solid var(--border-color);
   animation: ap-menu-in var(--duration-fast, 0.15s) var(--ease-standard, ease);
 }
 
@@ -466,11 +466,11 @@ onBeforeUnmount(() => {
 }
 
 .ap-rate-option:hover {
-  background: var(--bg-hover, rgba(0, 0, 0, 0.06));
+  background: var(--bg-hover);
 }
 
 .ap-rate-option.selected {
-  color: var(--primary-color, #0b57d0);
+  color: var(--primary-color);
   font-weight: 600;
 }
 

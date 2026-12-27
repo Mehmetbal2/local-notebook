@@ -7,7 +7,7 @@ from typing import Optional
 import httpx
 
 import config
-from utils.errors import UserFacingError
+from utils.errors import UserFacingError, service_error
 from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger(__name__)
@@ -62,12 +62,8 @@ async def describe_image(
 ) -> tuple[str, str]:
     api_key, base_url, model = await resolve_vlm_config()
 
-    if not api_key:
-        raise RuntimeError("VLM API key is not configured. Configure VLM in Settings.")
-    if not base_url:
-        raise RuntimeError("VLM base URL is not configured.")
-    if not model:
-        raise RuntimeError("VLM model is not configured.")
+    if not api_key or not base_url or not model:
+        raise UserFacingError(ui_msg("vlm_not_configured"))
 
     if prompt is None:
         prompt = (
@@ -118,17 +114,8 @@ async def describe_image(
             if "choices" in data and len(data["choices"]) > 0:
                 description = data["choices"][0]["message"]["content"]
                 return description.strip(), model
-            else:
-                raise RuntimeError(f"Unexpected VLM response format: {data}")
-
-        except httpx.HTTPStatusError as e:
-            error_msg = f"VLM API error: {e.response.status_code}"
-            try:
-                error_data = e.response.json()
-                if "error" in error_data:
-                    error_msg += f" - {error_data['error'].get('message', '')}"
-            except Exception:
-                pass
-            raise RuntimeError(error_msg)
-        except Exception as e:
-            raise RuntimeError(f"VLM call failed: {e}")
+            raise ValueError(f"unexpected response: {str(data)[:300]}")
+        except Exception as exc:
+            detail = exc.response.text[:500] if isinstance(exc, httpx.HTTPStatusError) else exc
+            logger.warning("VLM call failed: %s: %s", type(exc).__name__, detail)
+            raise service_error("vlm", exc) from exc

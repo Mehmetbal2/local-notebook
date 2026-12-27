@@ -750,7 +750,7 @@ watch(isFullscreen, () => nextTick(() => setTimeout(() => fitToView(true), 60)))
 }
 
 .mind-map.fullscreen {
-  background: #ffffff;
+  background: var(--bg-white);
 }
 
 .mind-canvas {
@@ -811,7 +811,7 @@ watch(isFullscreen, () => nextTick(() => setTimeout(() => fitToView(true), 60)))
   gap: 2px;
   padding: 4px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.92);
+  background: light-dark(rgba(255, 255, 255, 0.92), rgba(30, 31, 36, 0.92));
   box-shadow: var(--shadow-md);
   backdrop-filter: blur(6px);
 }
@@ -826,7 +826,7 @@ watch(isFullscreen, () => nextTick(() => setTimeout(() => fitToView(true), 60)))
   gap: 2px;
   padding: 4px;
   border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.92);
+  background: light-dark(rgba(255, 255, 255, 0.92), rgba(30, 31, 36, 0.92));
   box-shadow: var(--shadow-md);
 }
 
@@ -854,7 +854,7 @@ watch(isFullscreen, () => nextTick(() => setTimeout(() => fitToView(true), 60)))
   max-width: calc(100% - 90px);
   padding: 6px 12px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.9);
+  background: light-dark(rgba(255, 255, 255, 0.9), rgba(30, 31, 36, 0.9));
   color: var(--text-tertiary);
   font-size: 12px;
   pointer-events: none;

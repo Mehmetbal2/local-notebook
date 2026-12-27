@@ -26,6 +26,7 @@ from dependencies.database import get_db
 from models.user import User
 from utils.login_throttle import login_throttle
 from utils.time import utc_isoformat
+from utils.i18n import msg as ui_msg
 
 # Compared against when the user name does not exist, so a wrong user name costs the
 # same bcrypt work as a wrong password and does not reveal which names exist.
@@ -86,14 +87,14 @@ async def login(
         # No account can have such a name; refuse it before it is stored as a throttle key.
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail=ui_msg("login_wrong"),
             headers={"WWW-Authenticate": "Bearer"},
         )
     wait, attempt = login_throttle.begin_attempt(address, username)
     if wait:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many failed sign-in attempts. Try again later.",
+            detail=ui_msg("login_blocked"),
             headers={"Retry-After": str(wait)},
         )
 
@@ -106,7 +107,7 @@ async def login(
     if not user or not ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail=ui_msg("login_wrong"),
             headers={"WWW-Authenticate": "Bearer"},
         )
     login_throttle.record_success(address, username, attempt)

@@ -8,10 +8,8 @@ import {
 
 export const IMAGE_TYPES: string[] = [...IMAGE_FILE_EXTENSIONS]
 export const AUDIO_TYPES: string[] = [...AUDIO_FILE_EXTENSIONS]
-export const IMAGE_GENERATION_FILE_TYPES: string[] = [...IMAGE_TYPES, 'webp']
-export const VIDEO_GENERATION_FILE_TYPES: string[] = [...IMAGE_TYPES]
 
-export const MAX_FILE_COUNT = 30
+export const MAX_FILE_COUNT = 100
 
 const FILE_SIZE_LIMITS = {
   document: 100 * 1024 * 1024,

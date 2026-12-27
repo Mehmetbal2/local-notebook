@@ -19,22 +19,25 @@ from agent.tools.workflow_tools import (
     GetWorkflowGenerationTool,
 )
 
-import kosong
 from kosong.chat_provider import ChatProviderError, StreamedMessagePart
 from kosong.message import Message, TextPart, ThinkPart, ToolCall
 from kosong.tooling import ToolResult
 from kosong.tooling.simple import SimpleToolset
+from services import context_window
 from services.llm_provider import create_llm_chat_provider
+from services.resilient_step import resilient_step
 from services.usage_service import record_model_usage
-from utils.errors import public_error_message
+from utils.errors import error_kind, public_error_message
 from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger("chat_agent")
 
-MAX_HISTORY_MESSAGES = 40
 MAX_ITERATIONS = 20
 MAX_OUTPUT_TOKENS = 8192
 COMPACT_TOKEN_THRESHOLD = 90_000
+# Below this window size the chat is condensed by what it would actually send (see _should_compact).
+COMPACT_LARGE_WINDOW = 130_000
+COMPACT_OUTPUT_TOKENS = 3000
 COMPACT_MIN_STEPS = 10
 COMPACT_MIN_ROUNDS = 3
 
@@ -46,6 +49,16 @@ class ChatAgent:
 
         self._citation_state = CitationState()
         self._next_display_num = 1
+
+        # What this turn produced so far. The route saves it when the answer is stopped or
+        # fails, so the text, sources and tool work the reader already saw are kept.
+        self.conversation_history: list[dict] = []
+        self.partial_answer = ""
+        self.partial_reasoning = ""
+        self.last_total_tokens: int | None = None
+        # id(message object) -> database id, to place the boundary of a condensed chat.
+        self._message_db_ids: dict[int, str] = {}
+        self._loaded_messages: list[Message] = []
 
     @property
     def session_citation_counter(self) -> int:
@@ -135,14 +148,19 @@ class ChatAgent:
 
         history = await self._load_history(session_id)
 
-        compact_needed = await self._should_compact(session_id, question)
-        if compact_needed:
+        fixed_size = context_window.fixed_tokens(system_prompt, tools)
+        boundary = self._find_compact_boundary(history)
+        if boundary and await self._should_compact(
+            session_id, history, boundary, question, base_url, model, fixed_size
+        ):
             yield {"type": "compacting"}
             try:
                 await self._execute_compact(
                     session_id=session_id,
                     history=history,
+                    boundary_idx=boundary,
                     chat_provider=chat_provider,
+                    base_url=base_url,
                     user_id=user_id,
                     model=model,
                 )
@@ -154,10 +172,13 @@ class ChatAgent:
                 history = await self._load_history(session_id)
                 yield {"type": "compact_done"}
             except Exception as e:
-                logger.exception("[compact] failed, continuing with truncated history")
+                logger.exception("[compact] failed, continuing with the full history")
                 yield {"type": "compact_failed", "message": public_error_message(e)}
 
-        history.append(Message(role="user", content=question))
+        # The route saves the question before the answer starts, so it is normally the last
+        # message of the loaded history already.
+        if not (history and history[-1].role == "user" and history[-1].extract_text() == question):
+            history.append(Message(role="user", content=question))
 
         citation_parser = CitationParser(
             citation_map=self._citation_state.citations_map,
@@ -171,18 +192,17 @@ class ChatAgent:
 
         yield {"type": "start"}
 
-        conversation_history: list[dict] = []
-        last_total_tokens: int | None = None
+        conversation_history = self.conversation_history
+        asked_for_text = False
 
         for iteration in range(MAX_ITERATIONS):
             is_final = iteration == MAX_ITERATIONS - 1
 
-            current_toolset = toolset
             if is_final:
                 history.append(Message(
                     role="user",
                     content=(
-                        "[System notice] The tool-call limit has been reached. "
+                        f"{context_window.SYSTEM_NOTICE_PREFIX} The tool-call limit has been reached. "
                         "Answer immediately using the information already available, "
                         "and do not call any more tools."
                     ),
@@ -190,88 +210,61 @@ class ChatAgent:
 
             part_queue: asyncio.Queue[StreamedMessagePart | None] = asyncio.Queue()
 
-            async def on_message_part(part: StreamedMessagePart) -> None:
-                await part_queue.put(part)
+            async def on_message_part(part: StreamedMessagePart, queue=part_queue) -> None:
+                queue.put_nowait(part)
 
             def on_tool_result(result: ToolResult) -> None:
                 logger.info(f"[tool_result] {result}")
 
             step_task = asyncio.create_task(
-                kosong.step(
+                resilient_step(
                     chat_provider=chat_provider,
+                    base_url=base_url,
+                    model=model,
                     system_prompt=system_prompt,
-                    toolset=current_toolset,
+                    toolset=toolset,
                     history=history,
+                    max_output=MAX_OUTPUT_TOKENS,
+                    interactive=True,
                     on_message_part=on_message_part,
                     on_tool_result=on_tool_result,
                 )
             )
+            # The parts are queued before the task finishes, so this marker comes last.
+            step_task.add_done_callback(lambda _task, queue=part_queue: queue.put_nowait(None))
 
-            full_content = ""
-            raw_content = ""
-            iteration_reasoning = ""
-            tool_call_notified = False
+            self.partial_answer = ""
+            self.partial_reasoning = ""
 
             try:
-                while True:
-                    if step_task.done():
-                        while not part_queue.empty():
-                            part = part_queue.get_nowait()
-                            if part is None:
-                                break
-                            if isinstance(part, TextPart):
-                                raw_content += part.text
-                            elif isinstance(part, ThinkPart):
-                                iteration_reasoning += part.think
-                            async for event in self._process_part(part, citation_parser):
-                                if event["type"] == "text":
-                                    full_content += event.get("content", "")
-                                yield event
-                        break
-
-                    try:
-                        part = await asyncio.wait_for(part_queue.get(), timeout=0.1)
-                    except asyncio.TimeoutError:
-                        continue
-
-                    if part is None:
-                        break
-
+                while (part := await part_queue.get()) is not None:
                     if isinstance(part, TextPart):
-                        raw_content += part.text
+                        self.partial_answer += part.text
                     elif isinstance(part, ThinkPart):
-                        iteration_reasoning += part.think
-
-                    if isinstance(part, (ToolCall,)) and not tool_call_notified:
-                        tool_call_notified = True
-
+                        self.partial_reasoning += part.think
                     async for event in self._process_part(part, citation_parser):
-                        if event["type"] == "text":
-                            full_content += event.get("content", "")
                         yield event
 
                 step_result = await step_task
-
-                if step_result.usage:
-                    await record_model_usage(
-                        user_id=user_id,
-                        model=model,
-                        usage=step_result.usage,
-                    )
-                    last_total_tokens = step_result.usage.total
-
             except ChatProviderError as e:
                 logger.warning("ChatAgent provider error: %s", e)
                 yield {"type": "error", "message": public_error_message(e)}
-                return
-            except asyncio.CancelledError:
-                step_task.cancel()
-                logger.info("Stream cancelled")
                 return
             except Exception as e:
                 logger.exception("ChatAgent error")
                 yield {"type": "error", "message": public_error_message(e)}
                 return
+            finally:
+                # The reader stopped the answer or left: end the model call too.
+                if not step_task.done():
+                    step_task.cancel()
+
+            if step_result.usage:
+                await record_model_usage(user_id=user_id, model=model, usage=step_result.usage)
+                self.last_total_tokens = step_result.usage.total
+
+            raw_content = self.partial_answer
+            iteration_reasoning = self.partial_reasoning
 
             if step_result.tool_calls and not is_final:
                 tools_display = []
@@ -326,6 +319,7 @@ class ChatAgent:
                 for event in generation_events:
                     yield event
 
+                self.partial_answer = self.partial_reasoning = ""
                 conversation_history.append({
                     "role": "assistant",
                     "content": raw_content,
@@ -356,10 +350,28 @@ class ChatAgent:
                 )
                 continue
 
+            if not raw_content.strip() and not asked_for_text and not is_final:
+                # Some reasoning models think and then stop without writing an answer.
+                asked_for_text = True
+                logger.warning("The model wrote no visible answer; asking for it once")
+                history.append(Message(
+                    role="user",
+                    content=(
+                        f"{context_window.SYSTEM_NOTICE_PREFIX} Your last reply contained no visible text. "
+                        "Write the answer to the question now."
+                    ),
+                ))
+                continue
+
             for event in citation_parser.flush():
                 yield event
             self._sync_display_nums(citation_parser)
 
+            if not raw_content.strip():
+                yield {"type": "error", "message": ui_msg("chat_step_limit" if is_final else "err_empty")}
+                return
+
+            self.partial_answer = self.partial_reasoning = ""
             conversation_history.append({
                 "role": "assistant",
                 "content": raw_content,
@@ -374,7 +386,7 @@ class ChatAgent:
                 "citation_counter": self.session_citation_counter,
                 "next_citation_display_num": self.session_next_display_num,
                 "conversation_history": conversation_history,
-                "last_total_tokens": last_total_tokens,
+                "last_total_tokens": self.last_total_tokens,
             }
             yield {"type": "done"}
             return
@@ -451,15 +463,29 @@ class ChatAgent:
         from sqlalchemy import select
 
         messages: list[Message] = []
+        self._message_db_ids = {}
         async with AsyncSessionLocal() as db:
             session_obj = await db.get(DBSession, session_id)
             if session_obj:
                 self._citation_state.citation_counter = session_obj.citation_counter or 0
                 self._next_display_num = session_obj.next_citation_display_num or 1
 
-            has_compact = session_obj and session_obj.compact_summary
+            query = (
+                select(DBMessage)
+                .where(DBMessage.session_id == session_id)
+                .where(DBMessage.deleted_at.is_(None))
+                .order_by(DBMessage.created_at.asc())
+            )
+
+            # A condensed chat: the summary replaces the messages up to the boundary. Without
+            # the boundary message the summary's place is unknown, so all messages are used.
+            boundary_msg = None
+            if session_obj and session_obj.compact_summary and session_obj.compact_message_id:
+                boundary_msg = await db.get(DBMessage, session_obj.compact_message_id)
+            has_compact = boundary_msg is not None
 
             if has_compact:
+                query = query.where(DBMessage.created_at > boundary_msg.created_at)
                 if session_obj.compact_citations_json:
                     try:
                         snapshot = json.loads(session_obj.compact_citations_json)
@@ -471,46 +497,12 @@ class ChatAgent:
 
                 messages.append(Message(
                     role="user",
-                    content=f"[Conversation context summary]\n{session_obj.compact_summary}",
+                    content=f"{context_window.SUMMARY_PREFIX}\n{session_obj.compact_summary}",
                 ))
                 messages.append(Message(
                     role="assistant",
                     content="Understood. I have the prior conversation context. Please continue.",
                 ))
-
-                if session_obj.compact_message_id:
-                    boundary_msg = await db.get(DBMessage, session_obj.compact_message_id)
-                    if boundary_msg:
-                        query = (
-                            select(DBMessage)
-                            .where(DBMessage.session_id == session_id)
-                            .where(DBMessage.deleted_at.is_(None))
-                            .where(DBMessage.created_at > boundary_msg.created_at)
-                            .order_by(DBMessage.created_at.asc())
-                        )
-                    else:
-                        query = (
-                            select(DBMessage)
-                            .where(DBMessage.session_id == session_id)
-                            .where(DBMessage.deleted_at.is_(None))
-                            .order_by(DBMessage.created_at.asc())
-                            .limit(MAX_HISTORY_MESSAGES)
-                        )
-                else:
-                    query = (
-                        select(DBMessage)
-                        .where(DBMessage.session_id == session_id)
-                        .where(DBMessage.deleted_at.is_(None))
-                        .order_by(DBMessage.created_at.asc())
-                        .limit(MAX_HISTORY_MESSAGES)
-                    )
-            else:
-                query = (
-                    select(DBMessage)
-                    .where(DBMessage.session_id == session_id)
-                    .where(DBMessage.deleted_at.is_(None))
-                    .order_by(DBMessage.created_at.asc())
-                )
 
             result = await db.execute(query)
             db_rows = list(result.scalars().all())
@@ -520,7 +512,7 @@ class ChatAgent:
                 role = msg.role
 
                 if msg._error:
-                    content = f"Generation failed: {msg._error}"
+                    content = f"{content}\n[This answer was interrupted by an error.]".strip()
 
                 if role == "tool":
                     if msg.citations:
@@ -580,6 +572,10 @@ class ChatAgent:
                 else:
                     messages.append(Message(role=role, content=content))
 
+                self._message_db_ids[id(messages[-1])] = msg.id
+
+        # Keeps the loaded objects alive, so their id() cannot be reused by a later message.
+        self._loaded_messages = messages
         messages = self._sanitize_tool_history(messages)
 
         for cid, meta in self._citation_state.citations_map.items():
@@ -685,39 +681,57 @@ class ChatAgent:
                     entry["display_num"] = display_num
         self._next_display_num = parser.display_num
 
-    @staticmethod
-    def _estimate_tokens(text: str) -> int:
-        try:
-            import tiktoken
-            enc = tiktoken.get_encoding("cl100k_base")
-            return len(enc.encode(text))
-        except Exception:
-            return len(text) // 2
+    async def _should_compact(
+        self,
+        session_id: str,
+        history: list[Message],
+        boundary_idx: int,
+        new_question: str,
+        base_url: str | None,
+        model: str,
+        fixed_size: int,
+    ) -> bool:
+        """Whether the chat has grown enough to be worth condensing before this answer."""
+        limit = await context_window.context_limit(base_url, model)
+        if limit and limit < COMPACT_LARGE_WINDOW:
+            # A small window: tool results of earlier turns are shortened on every request
+            # anyway (context_window.fit_history), so only the rest of the chat counts.
+            # Condense once it fills more than half of the room for the history.
+            ratio = context_window.token_ratio(base_url, model)
+            room = context_window.plan_budget(limit, fixed_size, MAX_OUTPUT_TOKENS, ratio).history or 0
+            sizes = [
+                min(context_window.message_tokens(message), context_window.OLD_TOOL_RESULT_CHARS // 2)
+                if message.role == "tool"
+                else context_window.estimate_tokens(message.extract_text())
+                for message in history
+            ]
+            size = sum(sizes)
+            condensed_before = history[0].extract_text().startswith(context_window.SUMMARY_PREFIX)
+            if sum(sizes[2 if condensed_before else 0:boundary_idx]) < max(room // 4, 800):
+                return False  # Little to gain; otherwise a very small window condenses every turn.
+            threshold = room // 2
+        else:
+            from database import AsyncSessionLocal
+            from models.session import Session as DBSession
 
-    async def _should_compact(self, session_id: str, new_question: str) -> bool:
-        from database import AsyncSessionLocal
-        from models.session import Session as DBSession
-
-        async with AsyncSessionLocal() as db:
-            session_obj = await db.get(DBSession, session_id)
-            if not session_obj or session_obj.last_total_tokens is None:
-                return False
-
-            estimated = session_obj.last_total_tokens + self._estimate_tokens(new_question)
-            should = estimated > COMPACT_TOKEN_THRESHOLD
-            if should:
-                logger.info(
-                    f"[compact] triggered: last_total={session_obj.last_total_tokens} "
-                    f"+ new_estimate={estimated - session_obj.last_total_tokens} "
-                    f"= {estimated} > {COMPACT_TOKEN_THRESHOLD}"
-                )
-            return should
+            async with AsyncSessionLocal() as db:
+                session_obj = await db.get(DBSession, session_id)
+                if not session_obj or session_obj.last_total_tokens is None:
+                    return False
+                size = session_obj.last_total_tokens + context_window.estimate_tokens(new_question)
+            threshold = COMPACT_TOKEN_THRESHOLD
+        if size > threshold:
+            logger.info(f"[compact] triggered: about {size} tokens > {threshold} (window {limit})")
+            return True
+        return False
 
     async def _execute_compact(
         self,
         session_id: str,
         history: list[Message],
+        boundary_idx: int,
         chat_provider,
+        base_url: str | None,
         user_id: str,
         model: str,
     ) -> None:
@@ -726,22 +740,19 @@ class ChatAgent:
         from models.session import Session as DBSession
         from sqlalchemy import select
 
-        if len(history) < COMPACT_MIN_STEPS + 2:
-            logger.info("[compact] too few history messages, skipping")
-            return
-
-        boundary_idx = self._find_compact_boundary(history)
-        if boundary_idx <= 2:
-            logger.info("[compact] the kept region covers almost all messages, skipping")
-            return
-
         messages_to_compact = history[:boundary_idx]
         logger.info(
             f"[compact] compacting {len(messages_to_compact)} messages, "
             f"keeping {len(history) - boundary_idx}"
         )
-
-        compact_text = self._format_messages_for_compact(messages_to_compact)
+        # Everything before the first kept message is replaced by the summary. The id is used,
+        # not a count: rows that were dropped while loading would shift a count.
+        first_kept_id = next(
+            (self._message_db_ids[id(m)] for m in history[boundary_idx:] if id(m) in self._message_db_ids),
+            None,
+        )
+        if first_kept_id is None:
+            raise ValueError("no saved message after the compact boundary")
 
         compact_system_prompt = (
             "You are the conversation compaction module for a document Q&A system. "
@@ -752,7 +763,7 @@ class ChatAgent:
             "concisely, and in the third person."
         )
 
-        compact_prompt = (
+        compact_instructions = (
             "Compress the conversation history below into a structured summary within "
             "1000 words.\n\n"
             "## Output Requirements\n"
@@ -771,27 +782,42 @@ class ChatAgent:
             "- Write the summary in English to avoid biasing future assistant replies "
             "toward any user-facing language. Future replies must still follow the "
             "latest user's language.\n\n"
-            f"## Conversation History\n{compact_text}"
+            "## Conversation History\n"
         )
-
-        from kosong._generate import generate
-        summary_result = await generate(
-            chat_provider=chat_provider,
-            system_prompt=compact_system_prompt,
-            tools=[],
-            history=[Message(role="user", content=compact_prompt)],
-        )
+        summary_result = None
+        for attempt in range(2):
+            limit = await context_window.context_limit(base_url, model)
+            room = context_window.plan_budget(
+                limit,
+                context_window.estimate_tokens(compact_system_prompt + compact_instructions),
+                COMPACT_OUTPUT_TOKENS,
+                context_window.token_ratio(base_url, model),
+            ).history
+            try:
+                summary_result = await resilient_step(
+                    chat_provider=chat_provider,
+                    base_url=base_url,
+                    model=model,
+                    system_prompt=compact_system_prompt,
+                    toolset=SimpleToolset([]),
+                    history=[Message(
+                        role="user",
+                        content=compact_instructions + self._format_messages_for_compact(messages_to_compact, room),
+                    )],
+                    max_output=COMPACT_OUTPUT_TOKENS,
+                    interactive=True,
+                )
+                break
+            except ChatProviderError as e:
+                # The first refusal teaches the window size; the text is then cut to it.
+                if attempt or error_kind(e) != "context":
+                    raise
         await record_model_usage(
             user_id=user_id,
             model=model,
             usage=summary_result.usage,
         )
-        summary_text = ""
-        for part in summary_result.message.content:
-            if isinstance(part, TextPart):
-                summary_text += part.text
-            elif isinstance(part, str):
-                summary_text += part
+        summary_text = summary_result.message.extract_text()
 
         if not summary_text.strip():
             raise ValueError("LLM returned an empty summary")
@@ -805,20 +831,13 @@ class ChatAgent:
                 .where(DBMessage.deleted_at.is_(None))
                 .order_by(DBMessage.created_at.asc())
             )
-            db_messages = result.scalars().all()
-
-            kept_count = len(history) - boundary_idx
-            db_boundary_idx = len(db_messages) - kept_count
+            db_ids = [message.id for message in result.scalars().all()]
+            boundary_pos = db_ids.index(first_kept_id) - 1
+            if boundary_pos < 0:
+                raise ValueError("nothing to compact before the first kept message")
+            boundary_message_id = db_ids[boundary_pos]
 
             session_obj = await db.get(DBSession, session_id)
-
-            if db_boundary_idx <= 0 or db_boundary_idx > len(db_messages):
-                raise ValueError(
-                    f"compact boundary calculation error: db_boundary_idx={db_boundary_idx}, "
-                    f"db_messages={len(db_messages)}, kept={kept_count}"
-                )
-
-            boundary_message_id = db_messages[db_boundary_idx - 1].id
 
             trigger_result = await db.execute(
                 select(DBMessage)
@@ -845,7 +864,10 @@ class ChatAgent:
 
     @staticmethod
     def _find_compact_boundary(history: list[Message]) -> int:
+        """Index of the first message to keep, or 0 when there is too little to condense."""
         total = len(history)
+        if total < COMPACT_MIN_STEPS + 2:
+            return 0
 
         round_count = 0
         round_boundary = total
@@ -867,25 +889,22 @@ class ChatAgent:
             step_boundary -= 1
 
         boundary = min(round_boundary, step_boundary)
-        return boundary
+        # Two messages are the summary of an earlier condensing.
+        return boundary if boundary > 2 else 0
 
     @staticmethod
-    def _format_messages_for_compact(messages: list[Message]) -> str:
-        lines = []
-        for msg in messages:
-            role = msg.role if isinstance(msg.role, str) else str(msg.role)
-            content = ""
-            if isinstance(msg.content, str):
-                content = msg.content
-            elif isinstance(msg.content, list):
-                for part in msg.content:
-                    if isinstance(part, TextPart):
-                        content += part.text
-                    elif isinstance(part, ThinkPart):
-                        pass
-                    elif isinstance(part, str):
-                        content += part
-            if role == "tool" and len(content) > 500:
-                content = content[:500] + "..."
-            lines.append(f"[{role}]: {content}")
-        return "\n\n".join(lines)
+    def _format_messages_for_compact(messages: list[Message], max_tokens: int | None = None) -> str:
+        """The messages as text, each one cut shorter as needed to stay within max_tokens."""
+        text = ""
+        for cap in (100_000, 4000, 2000, 1000, 500, 200):
+            lines = []
+            for message in messages:
+                content = message.extract_text()
+                limit = min(cap, 500) if message.role == "tool" else cap
+                if len(content) > limit:
+                    content = content[:limit] + "..."
+                lines.append(f"[{message.role}]: {content}")
+            text = "\n\n".join(lines)
+            if max_tokens is None or context_window.estimate_tokens(text) <= max_tokens:
+                break
+        return text

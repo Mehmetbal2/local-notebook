@@ -8,6 +8,8 @@ SETTING_KEYS = {
     "llm_base_url",
     "llm_model",
     "llm_api_format",
+    # Tokens the model can read at once; empty: learned from the server (services/context_window.py).
+    "llm_context_window",
     "easy_task_llm",
     "easy_task_llm_verified",
     "vlm_api_key",

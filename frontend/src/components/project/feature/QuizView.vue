@@ -168,7 +168,7 @@ watch(() => props.questions, reset)
 
 .quiz-track-fill {
   height: 100%;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-radius: 2px;
   transition: width var(--duration-slow) var(--ease-emphasized);
 }
@@ -274,7 +274,7 @@ watch(() => props.questions, reset)
 }
 
 .option.correct .option-letter {
-  background: var(--success-color);
+  background: var(--success-fill);
   color: #fff;
 }
 
@@ -284,7 +284,7 @@ watch(() => props.questions, reset)
 }
 
 .option.wrong .option-letter {
-  background: var(--error-color);
+  background: var(--error-fill);
   color: #fff;
 }
 

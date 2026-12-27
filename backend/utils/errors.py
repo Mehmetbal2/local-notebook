@@ -18,9 +18,16 @@ _CONTEXT_HINTS = (
     "context_length",
     "maximum context",
     "context window",
+    "context size",
+    "context limit",
+    "exceed_context",
     "too many tokens",
+    "too many input tokens",
     "prompt is too long",
     "input is too long",
+    "input length should be",
+    "input token count",
+    "maximum number of tokens allowed",
     "reduce the length",
 )
 
@@ -40,6 +47,8 @@ def _status_code(exc: BaseException) -> int | None:
 def error_kind(exc: BaseException) -> str:
     """One of: timeout, connect, auth, rate_limit, context, provider, bad_request, empty, unknown."""
     names = {cls.__name__ for cls in type(exc).__mro__}
+    if "ConnectTimeout" in names:
+        return "connect"
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or any("Timeout" in n for n in names):
         return "timeout"
     if isinstance(exc, ConnectionError) or names & {"ConnectError", "APIConnectionError", "ConnectionError"}:
@@ -70,6 +79,34 @@ def user_error_message(exc: BaseException) -> str:
     if isinstance(exc, UserFacingError):
         return str(exc)
     return public_error_message(exc)
+
+
+def service_error_text(service: str, exc: BaseException | None = None, *, status: int | None = None) -> str:
+    """Which outside service failed and why, without addresses or the server's own text.
+
+    `service` is one of the "service_name_*" messages: embedding, vlm, ocr, asr, tts.
+    """
+    if exc is not None:
+        kind = error_kind(exc)
+        status = status or _status_code(exc)
+    elif status in (401, 403):
+        kind = "auth"
+    elif status == 429:
+        kind = "rate_limit"
+    else:
+        kind = "provider" if status and status >= 500 else "bad_request"
+    if kind == "bad_request" and status == 404:
+        kind = "not_found"
+    name = ui_msg(f"service_name_{service}")
+    if kind in ("timeout", "connect", "auth", "rate_limit", "not_found"):
+        return ui_msg(f"service_error_{kind}", service=name)
+    if status:
+        return ui_msg("service_error_status", service=name, status=status)
+    return ui_msg("service_error_unknown", service=name)
+
+
+def service_error(service: str, exc: BaseException | None = None, *, status: int | None = None) -> UserFacingError:
+    return UserFacingError(service_error_text(service, exc, status=status))
 
 
 def public_error_message(exc: BaseException) -> str:

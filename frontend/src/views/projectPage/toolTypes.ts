@@ -288,5 +288,3 @@ export function getToolIconSvgProps(icon?: string, size = 20) {
   }
 }
 
-export const IMAGE_GENERATION_TYPES = ['text_to_image', 'reference_to_image']
-export const VIDEO_GENERATION_TYPES = ['text_to_video', 'image_to_video', 'start_end_to_video']

@@ -34,6 +34,20 @@ npm run dev          # default: http://localhost:5173
 
 The Vite dev server proxies `/api` to the backend according to [vite.config.ts](./vite.config.ts).
 
+## Tests
+
+```bash
+npm test             # tests/*.test.ts, run with Node's own test runner through Vite
+```
+
+## Colours and themes
+
+The light and dark palettes are defined once in [src/assets/main.css](./src/assets/main.css) with
+`light-dark()`. Use the variables (`--bg-white`, `--text-primary`, `--primary-color`, …) instead of
+fixed colours. For white text on a coloured surface use `--primary-fill` or `--error-fill`; the plain
+`--primary-color` is for text and icons and is light in the dark theme. The chosen theme is applied by
+[public/theme.js](./public/theme.js) before the first paint.
+
 ## Build
 
 ```bash

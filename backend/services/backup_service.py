@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from paths import PROJECT_ROOT, get_data_dir, get_database_url, get_milvus_uri, get_upload_dir
+from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +101,7 @@ def _validate_sqlite(path: Path) -> None:
     try:
         result = conn.execute("PRAGMA integrity_check").fetchone()
         if not result or str(result[0]).lower() != "ok":
-            raise ValueError("The uploaded database failed its integrity check")
+            raise ValueError(ui_msg("backup_db_damaged"))
         tables = {
             row[0]
             for row in conn.execute(
@@ -108,9 +109,9 @@ def _validate_sqlite(path: Path) -> None:
             ).fetchall()
         }
         if not {"users", "files", "projects"}.issubset(tables):
-            raise ValueError("The uploaded database is not a Local Notebook database")
+            raise ValueError(ui_msg("backup_not_ours"))
     except sqlite3.DatabaseError as exc:
-        raise ValueError(f"The uploaded file is not a readable SQLite database: {exc}") from exc
+        raise ValueError(ui_msg("backup_db_unreadable")) from exc
     finally:
         conn.close()
 
@@ -443,15 +444,15 @@ def stage_restore_archive(upload_path: Path) -> dict:
             members = archive.infolist()
             total_uncompressed = sum(member.file_size for member in members)
             if total_uncompressed > MAX_RESTORE_UNCOMPRESSED:
-                raise ValueError("The archive is too large to restore")
+                raise ValueError(ui_msg("backup_too_large"))
             for member in members:
                 parts = Path(member.filename).parts
                 if member.filename.startswith("/") or ".." in parts:
-                    raise ValueError("The archive contains an unsafe path")
+                    raise ValueError(ui_msg("backup_unsafe_path"))
             archive.extractall(staging)
     except zipfile.BadZipFile as exc:
         shutil.rmtree(staging, ignore_errors=True)
-        raise ValueError("The uploaded file is not a valid zip archive") from exc
+        raise ValueError(ui_msg("backup_not_zip")) from exc
     except ValueError:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -459,7 +460,7 @@ def stage_restore_archive(upload_path: Path) -> dict:
     db_file = staging / "local_notebook.db"
     if not db_file.exists():
         shutil.rmtree(staging, ignore_errors=True)
-        raise ValueError("The archive does not contain local_notebook.db")
+        raise ValueError(ui_msg("backup_no_db"))
 
     _validate_sqlite(db_file)
 
@@ -469,7 +470,7 @@ def stage_restore_archive(upload_path: Path) -> dict:
             _verify_vector_copy(staged_vectors)
         except ValueError as exc:
             shutil.rmtree(staging, ignore_errors=True)
-            raise ValueError(f"The backup's vector index is damaged: {exc}") from exc
+            raise ValueError(ui_msg("backup_vectors_damaged")) from exc
 
     manifest = _read_manifest(staging)
 

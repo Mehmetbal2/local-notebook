@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -91,7 +91,7 @@ async def generate_workflow(
     )
     accessible_file_ids = set(result.scalars().all())
     if accessible_file_ids != set(cfg.file_ids):
-        raise HTTPException(status_code=404, detail="File not found")
+        raise HTTPException(status_code=404, detail=ui_msg("source_not_found"))
 
     requested_title = (body.title or "").strip()
     workflow_title = (
@@ -271,7 +271,7 @@ async def export_workflow(
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
         logger.exception("[workflow] export failed workflow_id=%s", workflow_id)
-        raise HTTPException(status_code=500, detail="Export failed. Please try again.")
+        raise HTTPException(status_code=500, detail=ui_msg("export_failed"))
 
 
 @router.get("/{workflow_id}")

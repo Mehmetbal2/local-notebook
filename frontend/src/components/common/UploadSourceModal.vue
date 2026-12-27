@@ -323,7 +323,7 @@ const emit = defineEmits<{
   (e: 'deep-research-started', item: FeatureListItem): void
 }>()
 
-const maxFileCount = computed(() => props.maxFileCount || 30)
+const maxFileCount = computed(() => props.maxFileCount || 100)
 const progressPercent = computed(() => (props.currentFileCount / maxFileCount.value) * 100)
 const isAtLimit = computed(() => props.currentFileCount >= maxFileCount.value)
 const remainingCount = computed(() => maxFileCount.value - props.currentFileCount)
@@ -818,7 +818,7 @@ useEscapeClose(() => props.visible, () => handleClose())
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   cursor: pointer;
   transition: all 0.15s;
@@ -849,8 +849,8 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .web-state.error {
-  color: #b42318;
-  background: #fef3f2;
+  color: light-dark(#b42318, #fda294);
+  background: light-dark(#fef3f2, #1e1f24);
   border-radius: 12px;
   padding: 16px;
 }
@@ -1000,18 +1000,18 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .web-badge.full {
-  background: #dcfae6;
-  color: #067647;
+  background: light-dark(#dcfae6, #173122);
+  color: light-dark(#067647, #79d4a0);
 }
 
 .web-badge.oa {
-  background: #e0f2fe;
-  color: #026aa2;
+  background: light-dark(#e0f2fe, #1f2e37);
+  color: light-dark(#026aa2, #7dc6fe);
 }
 
 .web-badge.abstract {
-  background: #f2f4f7;
-  color: #475467;
+  background: light-dark(#f2f4f7, #292a2d);
+  color: light-dark(#475467, #b0bfd5);
 }
 
 .web-result-meta .web-badge {
@@ -1053,7 +1053,7 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .web-result-error {
-  color: #b42318;
+  color: light-dark(#b42318, #fda294);
 }
 
 .web-footer {
@@ -1152,10 +1152,10 @@ useEscapeClose(() => props.visible, () => handleClose())
   align-items: center;
   gap: 8px;
   padding: 12px 16px;
-  background: #fef3c7;
+  background: light-dark(#fef3c7, #342a00);
   border: 1px solid #f59e0b;
   border-radius: 8px;
-  color: #b45309;
+  color: light-dark(#b45309, #fea574);
   font-size: 14px;
 }
 
@@ -1326,7 +1326,7 @@ useEscapeClose(() => props.visible, () => handleClose())
 
 .progress-fill {
   height: 100%;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-radius: 3px;
   transition: width 0.3s ease;
 }
@@ -1339,7 +1339,7 @@ useEscapeClose(() => props.visible, () => handleClose())
 
 .insert-btn {
   padding: 12px 32px;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   border: none;
   border-radius: var(--radius-full);
@@ -1350,7 +1350,7 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .insert-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
   transform: scale(1.02);
 }
 

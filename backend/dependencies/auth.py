@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from dependencies.database import get_db
 from models.auth_session import AuthSession
 from models.user import User
+from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger(__name__)
 
@@ -308,7 +309,7 @@ async def get_current_admin(
     current_user: User = Depends(get_current_user),
 ) -> User:
     if not current_user.is_admin:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ui_msg("admin_required"))
     return current_user
 
 

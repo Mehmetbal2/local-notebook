@@ -36,7 +36,7 @@ class AudioParser(BaseParser):
 
         result = await FunASRClient(base_url=base_url, api_key=api_key, model=model).transcribe(file_path)
         if not result.success:
-            raise RuntimeError(ui_msg("asr_failed_detail", error=result.error_message or ui_msg("unknown_error")))
+            raise UserFacingError(ui_msg("asr_failed_detail", error=result.error_message or ui_msg("unknown_error")))
 
         blocks = self._build_blocks(result.segments)
         text = "\n".join(block.content for block in blocks)

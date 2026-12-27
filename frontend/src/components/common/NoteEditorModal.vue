@@ -126,7 +126,7 @@ useEscapeClose(() => props.visible, handleClose)
   gap: 10px;
   padding: 10px 12px;
   border-radius: var(--radius-md);
-  background: var(--warning-soft, #fef7e0);
+  background: var(--warning-soft);
   color: var(--text-primary);
   font-size: 13.5px;
 }

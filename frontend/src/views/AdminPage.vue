@@ -464,7 +464,7 @@ h1 {
 
 .toolbar-summary span {
   padding: 4px 10px;
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 999px;
 }
@@ -474,7 +474,7 @@ h1 {
 .plain-btn,
 .icon-btn {
   border: 1px solid var(--border-strong);
-  background: #fff;
+  background: var(--bg-white);
   color: var(--text-secondary);
   border-radius: 6px;
   cursor: pointer;
@@ -490,7 +490,7 @@ h1 {
 
 .primary-btn {
   border-color: var(--primary-color);
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: #fff;
 }
 
@@ -514,7 +514,7 @@ h1 {
 }
 
 .primary-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 button:disabled,
@@ -537,7 +537,7 @@ select:disabled {
 
 .table-wrap {
   overflow-x: auto;
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
 }
@@ -551,7 +551,7 @@ table {
 th,
 td {
   padding: 13px 16px;
-  border-bottom: 1px solid #eef0f3;
+  border-bottom: 1px solid light-dark(#eef0f3, #46484a);
   text-align: left;
   font-size: 14px;
   vertical-align: middle;
@@ -561,7 +561,7 @@ th {
   color: var(--text-tertiary);
   font-size: 12px;
   font-weight: 650;
-  background: #fafafa;
+  background: light-dark(#fafafa, #1e1f24);
 }
 
 tr:last-child td {
@@ -575,7 +575,7 @@ tr:last-child td {
 }
 
 .username-cell small {
-  color: var(--text-disabled);
+  color: var(--text-tertiary);
   font-size: 11px;
 }
 
@@ -588,7 +588,7 @@ tr:last-child td {
   height: 36px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: #fff;
+  background: var(--bg-white);
   color: var(--text-primary);
   padding: 0 10px;
   font-size: 14px;
@@ -600,8 +600,8 @@ tr:last-child td {
   padding: 0 10px;
   border-radius: 999px;
   font-size: 13px;
-  background: #eef2ff;
-  color: #3730a3;
+  background: light-dark(#eef2ff, #272a34);
+  color: light-dark(#3730a3, #adb8fe);
 }
 
 .role-badge.user {
@@ -623,7 +623,7 @@ tr:last-child td {
 .modal {
   width: 100%;
   max-width: 420px;
-  background: #fff;
+  background: var(--bg-white);
   border-radius: var(--radius-xl);
   padding: 22px;
   box-shadow: 0 18px 45px rgba(15, 23, 42, 0.24);
@@ -658,9 +658,9 @@ tr:last-child td {
   margin: 0 0 14px;
   padding: 10px 12px;
   background: var(--error-soft);
-  border: 1px solid #fecaca;
+  border: 1px solid light-dark(#fecaca, #643a3b);
   border-radius: 6px;
-  color: #b91c1c;
+  color: light-dark(#b91c1c, #fda296);
   font-size: 13px;
 }
 
@@ -699,7 +699,7 @@ tr:last-child td {
 .period-switch {
   display: inline-flex;
   padding: 3px;
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
 }
@@ -733,7 +733,7 @@ tr:last-child td {
   flex-direction: column;
   gap: 4px;
   padding: 14px 16px;
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 10px;
 }
@@ -800,8 +800,8 @@ tr:last-child td {
 }
 
 .avatar.admin {
-  background: #eef2ff;
-  color: #3730a3;
+  background: light-dark(#eef2ff, #272a34);
+  color: light-dark(#3730a3, #adb8fe);
 }
 
 tr.muted td {
@@ -819,7 +819,7 @@ tr.muted td {
   flex: 1;
   height: 6px;
   border-radius: 999px;
-  background: #eef0f3;
+  background: light-dark(#eef0f3, #2a2b2e);
   overflow: hidden;
 }
 
@@ -827,7 +827,7 @@ tr.muted td {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--primary-color);
+  background: var(--primary-fill);
 }
 
 .share-value {

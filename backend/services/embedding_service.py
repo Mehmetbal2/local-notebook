@@ -16,6 +16,7 @@ import httpx
 import config
 from paths import PROJECT_ROOT, get_data_dir
 from utils.arabic_text import normalize_arabic_for_embedding
+from utils.errors import UserFacingError, service_error
 from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger("embedding_service")
@@ -268,16 +269,11 @@ async def _get_config() -> tuple[str, str, str, str]:
     mode, base_url, model, api_key = await config.resolve_embedding_config()
 
     if not base_url:
-        raise RuntimeError(
-            "Embedding base URL is not configured. Set base_url in Settings > Embedding. "
-            "Docker deployments cannot use localhost; see the Settings hint."
-        )
+        raise UserFacingError(ui_msg("embedding_url_missing"))
     # API mode (custom) needs an explicit model;
     # in local mode the service ignores the model field (it uses its MODEL env at startup), so an empty string is passed through.
     if mode == "api" and not model:
-        raise RuntimeError(
-            "Embedding model is not configured. Select a model in Settings > Embedding."
-        )
+        raise UserFacingError(ui_msg("embedding_model_missing"))
     if not api_key:
         api_key = "local"
 
@@ -311,33 +307,26 @@ async def _post_embedding_batch(
             logger.info(f"[embed] batch {batch_no} status={resp.status_code}")
             resp.raise_for_status()
             return resp
-        except httpx.ConnectError:
+        except httpx.ConnectError as exc:
             if mode == "local" and is_local_embedding_url(base_url) and not local_restart_tried:
                 local_restart_tried = True
                 started = await ensure_local_embedding_service(base_url, wait=True)
                 if not started.get("ok"):
-                    raise RuntimeError(
-                        f"Cannot connect to the local embedding service ({base_url}): {started.get('error', '')}"
-                    )
-                last_error = RuntimeError(f"Local embedding service restarted ({base_url})")
+                    logger.error("Local embedding service (%s) did not start: %s", base_url, started.get("error", ""))
+                    raise UserFacingError(ui_msg("local_embedding_not_ready"))
+                last_error = service_error("embedding", exc)
                 continue  # the service is up now; try again without waiting
-            last_error = RuntimeError(
-                f"Cannot connect to the embedding service ({base_url}). "
-                "Configure the embedding service address in Settings first. "
-                "For local mode, start it with: cd services/embedding && python server.py"
-            )
-        except httpx.ReadTimeout:
-            last_error = RuntimeError(
-                f"Embedding service timed out ({base_url}). "
-                "Check whether the embedding service is running correctly."
-            )
-        except httpx.HTTPStatusError as e:
-            error = RuntimeError(
-                f"Embedding service returned error {e.response.status_code}: {e.response.text}"
-            )
-            if e.response.status_code not in _RETRYABLE_STATUS:
-                raise error
-            last_error = error
+            logger.warning("Cannot connect to the embedding service (%s): %s", base_url, exc)
+            last_error = service_error("embedding", exc)
+        except (httpx.TimeoutException, httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError) as exc:
+            logger.warning("Embedding request to %s failed: %s", base_url, exc or type(exc).__name__)
+            last_error = service_error("embedding", exc)
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            logger.warning("Embedding service returned HTTP %d: %s", status, exc.response.text[:500])
+            last_error = service_error("embedding", exc)
+            if status not in _RETRYABLE_STATUS:
+                raise last_error from exc
         if attempt < EMBED_MAX_ATTEMPTS:
             delay = min(10.0, 1.5 * 2 ** (attempt - 1))
             logger.warning(

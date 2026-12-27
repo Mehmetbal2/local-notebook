@@ -160,7 +160,7 @@ async def _require_feature(db: AsyncSession, feature_id: str, current_user: User
     )
     feature = result.scalar_one_or_none()
     if not feature:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feature not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ui_msg("result_not_found"))
     return feature
 
 
@@ -206,7 +206,7 @@ async def generate_feature(
     )
     accessible_file_ids = set(result.scalars().all())
     if accessible_file_ids != set(file_ids):
-        raise HTTPException(status_code=404, detail="File not found or not ready")
+        raise HTTPException(status_code=404, detail=ui_msg("source_not_ready"))
 
     output_language = (cfg.output_language or "").strip() or "Chinese"
     display_name = feature_display_name(feature_type, output_language)
@@ -293,7 +293,7 @@ async def _load_answer_markdown(
     )
     target = result.scalar_one_or_none()
     if not target or target.role != "assistant" or target.deleted_at is not None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ui_msg("message_not_found"))
 
     result = await db.execute(
         select(Message)
@@ -303,7 +303,7 @@ async def _load_answer_markdown(
     messages = list(result.scalars().all())
     index = next((i for i, m in enumerate(messages) if m.id == target.id), None)
     if index is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ui_msg("message_not_found"))
 
     start = index
     while start > 0 and messages[start - 1].role != "user":
@@ -401,9 +401,9 @@ async def create_note(
         note_source = "manual"
 
     if not markdown:
-        raise HTTPException(status_code=400, detail="Note content is empty")
+        raise HTTPException(status_code=400, detail=ui_msg("note_empty"))
     if len(markdown) > NOTE_MAX_CHARS:
-        raise HTTPException(status_code=413, detail="Note content is too long")
+        raise HTTPException(status_code=413, detail=ui_msg("note_too_long"))
 
     blocks, citations = _build_note_blocks(markdown, citation_map)
     # A saved answer is named after the question that produced it.
@@ -451,9 +451,9 @@ async def regenerate_feature(
     """Run a quick tool again in place, with the sources and prompt it was created with."""
     feature = await _require_feature(db, feature_id, current_user)
     if feature.feature_type == NOTE_FEATURE_TYPE:
-        raise HTTPException(status_code=400, detail="Notes cannot be regenerated")
+        raise HTTPException(status_code=400, detail=ui_msg("note_not_regenerable"))
     if feature.status in ("pending", "processing"):
-        raise HTTPException(status_code=409, detail="Feature is already being generated")
+        raise HTTPException(status_code=409, detail=ui_msg("result_in_progress"))
     if feature.feature_type == "deep_research":
         return await _restart_deep_research(feature, request, db)
 
@@ -468,7 +468,7 @@ async def regenerate_feature(
     )
     available_file_ids = [file_id for file_id in file_ids if file_id in set(result.scalars().all())]
     if not available_file_ids:
-        raise HTTPException(status_code=400, detail="The sources used for this result are no longer available")
+        raise HTTPException(status_code=400, detail=ui_msg("result_sources_gone"))
 
     redis = request.app.state.redis
     if redis is None:
@@ -605,7 +605,7 @@ async def get_feature_audio(
     feature = await _require_feature(db, feature_id, current_user)
     audio_path, mime_type = _find_feature_audio_path(feature.id)
     if not audio_path:
-        raise HTTPException(status_code=404, detail="Audio file not found")
+        raise HTTPException(status_code=404, detail=ui_msg("audio_not_found"))
     return FileResponse(
         path=str(audio_path),
         media_type=mime_type or "audio/mpeg",
@@ -630,12 +630,12 @@ async def update_feature(
     if body.content is not None:
         cfg = feature.get_custom_config()
         if feature.feature_type != NOTE_FEATURE_TYPE or cfg.get("note_source") != "manual":
-            raise HTTPException(status_code=400, detail="Only hand-written notes can be edited")
+            raise HTTPException(status_code=400, detail=ui_msg("note_only_own_editable"))
         markdown = body.content.strip()
         if not markdown:
-            raise HTTPException(status_code=400, detail="Note content is empty")
+            raise HTTPException(status_code=400, detail=ui_msg("note_empty"))
         if len(markdown) > NOTE_MAX_CHARS:
-            raise HTTPException(status_code=413, detail="Note content is too long")
+            raise HTTPException(status_code=413, detail=ui_msg("note_too_long"))
         blocks, citations = _build_note_blocks(markdown, {})
         cfg["markdown"] = markdown
         feature.set_custom_config(cfg)

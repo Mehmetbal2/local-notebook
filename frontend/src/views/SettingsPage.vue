@@ -192,7 +192,36 @@
 
             <div class="form-group">
               <label>{{ $t('ui.modelName') }}</label>
-              <input v-model="draft.llm_model" :placeholder="$t('ui.exampleDeepseekChatKimiGpt4o')" class="input" />
+              <div class="input-row">
+                <input
+                  v-model="draft.llm_model"
+                  list="llm-model-names"
+                  autocomplete="off"
+                  :placeholder="$t('ui.exampleDeepseekChatKimiGpt4o')"
+                  class="input"
+                />
+                <button class="btn-test" type="button" :disabled="modelList.loading || !draft.llm_base_url" @click="loadModelNames">
+                  {{ modelList.loading ? $t('ui.modelListLoading') : $t('ui.modelListLoad') }}
+                </button>
+              </div>
+              <datalist id="llm-model-names">
+                <option v-for="model in modelList.models" :key="model.id" :value="model.id" />
+              </datalist>
+              <p v-if="modelList.message" class="field-hint">{{ modelList.message }}</p>
+            </div>
+
+            <div class="form-group">
+              <label for="llm-context-window">{{ $t('ui.contextWindow') }}</label>
+              <input
+                id="llm-context-window"
+                v-model="draft.llm_context_window"
+                inputmode="numeric"
+                :placeholder="$t('ui.contextWindowAutomatic')"
+                class="input"
+              />
+              <p class="field-hint">
+                {{ statedContextWindow ? $t('ui.contextWindowStated', { size: statedContextWindow }) : $t('ui.contextWindowHint') }}
+              </p>
             </div>
 
             <div class="form-actions">
@@ -667,7 +696,7 @@
           <div v-if="confirmDialog.show" class="modal-overlay" @click.self="confirmDialog.show = false">
             <div class="modal-card">
               <div class="modal-header">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="#e65100">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="var(--warning-color)">
                   <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/>
                 </svg>
                 <h3>{{ confirmDialog.title || $t('ui.confirmEmbeddingServiceSwitch') }}</h3>
@@ -691,12 +720,13 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { getSettings, updateSettings, checkPreflight, type SettingsMap } from '../services/api'
-import { getToken } from '../services/auth'
+import { getSettings, listProviderModels, updateSettings, checkPreflight, type SettingsMap } from '../services/api'
+import { authFetch } from '../services/tokenRefresh'
 import BaseUrlHelpTooltip from '../components/common/BaseUrlHelpTooltip.vue'
 import AppHeaderActions from '../components/common/AppHeaderActions.vue'
 import SystemStatusPanel from '../components/settings/SystemStatusPanel.vue'
 import { t } from '../i18n'
+import { requestErrorMessage } from '../utils/requestError'
 
 const router = useRouter()
 const route = useRoute()
@@ -785,6 +815,7 @@ const DEFAULT_SETTINGS: SettingsMap = {
   llm_api_key: '',
   llm_base_url: '',
   llm_model: '',
+  llm_context_window: '',
   llm_api_format: 'openai',
   easy_task_llm: '',
 
@@ -904,7 +935,7 @@ onMounted(async () => {
 
 
 const SECTION_KEYS: Record<string, (keyof SettingsMap)[]> = {
-  llm: ['llm_api_key', 'llm_base_url', 'llm_model', 'llm_api_format'],
+  llm: ['llm_api_key', 'llm_base_url', 'llm_model', 'llm_api_format', 'llm_context_window'],
   easytask: ['easy_task_llm'],
   vlm: ['vlm_api_key', 'vlm_base_url', 'vlm_model'],
   embedding: ['embedding_source', 'embedding_model', 'embedding_api_key', 'embedding_base_url', 'embedding_local_url'],
@@ -983,92 +1014,76 @@ function confirmForceSave() {
 }
 
 
-function authHeader() {
-  return { Authorization: `Bearer ${getToken() ?? ''}` }
+type TestKey = keyof typeof testResult
+
+/** Try a service with the values in the form (saved or not) and show the outcome under it. */
+async function testConnection(key: TestKey, path: string, body: Record<string, string | undefined>, needsBaseUrl = true) {
+  testResult[key] = null
+  if (needsBaseUrl && !body.base_url) {
+    testResult[key] = { ok: false, msg: t('ui.enterABaseUrl') }
+    return
+  }
+  testing[key] = true
+  try {
+    const response = await authFetch(`/api/settings/test/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const data = await response.json()
+    const reason = data.msg || (typeof data.detail === 'string' ? data.detail : '')
+    testResult[key] = { ok: !!data.ok, msg: reason || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
+  } catch {
+    testResult[key] = { ok: false, msg: t('ui.serverUnreachable') }
+  } finally {
+    testing[key] = false
+  }
 }
 
-async function testLlm() {
-  testing.llm = true
-  testResult.llm = null
+const modelList = reactive({
+  loading: false,
+  message: '',
+  models: [] as { id: string; context_window: number | null }[],
+})
+const statedContextWindow = computed(() =>
+  modelList.models.find(model => model.id === draft.llm_model)?.context_window || null
+)
+
+/** Ask the service which models it offers; they are suggested while typing the name. */
+async function loadModelNames() {
+  modelList.loading = true
+  modelList.message = ''
   try {
-    if (!draft.llm_base_url) {
-      testResult.llm = { ok: false, msg: t('ui.enterABaseUrl') }
-      return
-    }
-    const body = {
-      source: 'custom',
+    modelList.models = await listProviderModels({
       api_key: draft.llm_api_key,
       base_url: draft.llm_base_url,
-      model: draft.llm_model,
       api_format: draft.llm_api_format || 'openai',
-    }
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/test/llm`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify(body),
     })
-    const data = await res.json()
-    testResult.llm = { ok: !!data.ok, msg: data.msg || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
-  } catch {
-    testResult.llm = { ok: false, msg: t('ui.cannotConnect') }
+    modelList.message = modelList.models.length
+      ? t('ui.modelListLoaded', { count: modelList.models.length, names: modelList.models.slice(0, 6).map(m => m.id).join(', ') })
+      : t('ui.modelListEmpty')
+  } catch (error) {
+    modelList.models = []
+    modelList.message = requestErrorMessage(error, t('ui.connectionFailed'))
   } finally {
-    testing.llm = false
+    modelList.loading = false
   }
 }
 
-async function testEasyTask() {
-  // Easy-task testing reuses the main LLM provider credentials and only swaps the model name.
-  testing.easytask = true
-  testResult.easytask = null
-  try {
-    if (!draft.llm_base_url) {
-      testResult.easytask = { ok: false, msg: t('ui.enterABaseUrl') }
-      return
-    }
-    const body = {
-      source: 'custom',
-      api_key: draft.llm_api_key,
-      base_url: draft.llm_base_url,
-      model: draft.easy_task_llm,
-      api_format: draft.llm_api_format || 'openai',
-    }
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/test/easy-task-llm`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify(body),
-    })
-    const data = await res.json()
-    testResult.easytask = { ok: !!data.ok, msg: data.msg || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
-  } catch {
-    testResult.easytask = { ok: false, msg: t('ui.cannotConnect') }
-  } finally {
-    testing.easytask = false
-  }
-}
-
-async function testVlm() {
-  testing.vlm = true
-  testResult.vlm = null
-  try {
-    const body = {
-      source: 'custom',
-      api_key: draft.vlm_api_key,
-      base_url: draft.vlm_base_url,
-      model: draft.vlm_model,
-    }
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/test/vlm`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify(body),
-    })
-    const data = await res.json()
-    testResult.vlm = { ok: !!data.ok, msg: data.msg || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
-  } catch {
-    testResult.vlm = { ok: false, msg: t('ui.cannotConnect') }
-  } finally {
-    testing.vlm = false
-  }
-}
+const llmTestBody = (model?: string) => ({
+  api_key: draft.llm_api_key,
+  base_url: draft.llm_base_url,
+  model,
+  api_format: draft.llm_api_format || 'openai',
+})
+const testLlm = () => testConnection('llm', 'llm', llmTestBody(draft.llm_model))
+/** The simple-task model uses the main model's service; only the model name differs. */
+const testEasyTask = () => testConnection('easytask', 'easy-task-llm', llmTestBody(draft.easy_task_llm))
+const testVlm = () => testConnection('vlm', 'vlm', {
+  api_key: draft.vlm_api_key,
+  base_url: draft.vlm_base_url,
+  model: draft.vlm_model,
+})
 
 function onEmbeddingSourceChange() {
   testResult.embedding = null
@@ -1087,9 +1102,9 @@ function reindexEmbeddingDocuments() {
 async function executeReindexEmbeddingDocuments() {
   reindexingEmbedding.value = true
   try {
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/embedding/reindex`, {
+    const res = await authFetch('/api/settings/embedding/reindex', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ confirm: true }),
     })
     const data = await res.json()
@@ -1105,137 +1120,32 @@ async function executeReindexEmbeddingDocuments() {
   }
 }
 
-async function testEmbedding() {
-  testing.embedding = true
-  testResult.embedding = null
-  try {
+const testEmbedding = () => testConnection('embedding', 'embedding', draft.embedding_source === 'custom'
+  ? {
+      source: 'custom',
+      api_key: draft.embedding_api_key || undefined,
+      base_url: draft.embedding_base_url || undefined,
+      model: draft.embedding_model || undefined,
+    }
+  : { source: 'local', base_url: draft.embedding_local_url || 'http://127.0.0.1:8001', model: 'bge-m3' }, false)
 
-    const body: Record<string, string | undefined> = {
-      source: draft.embedding_source || undefined,
-    }
-    if (draft.embedding_source === 'custom') {
-      body.api_key = draft.embedding_api_key || undefined
-      body.base_url = draft.embedding_base_url || undefined
-      body.model = draft.embedding_model || undefined
-    } else if (draft.embedding_source === 'local') {
-      body.base_url = draft.embedding_local_url || 'http://127.0.0.1:8001'
-      body.model = 'bge-m3'
-    }
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/test/embedding`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify(body),
-    })
-    const data = await res.json()
-    testResult.embedding = { ok: !!data.ok, msg: data.msg || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
-  } catch {
-    testResult.embedding = { ok: false, msg: t('ui.cannotConnect') }
-  } finally {
-    testing.embedding = false
-  }
-}
-
-async function testOcr() {
-  testing.ocr = true
-  testResult.ocr = null
-  try {
-    if (!draft.ocr_base_url) {
-      testResult.ocr = { ok: false, msg: t('ui.enterABaseUrl') }
-      return
-    }
-    const payload = {
-      api_key: draft.ocr_api_key || '',
-      base_url: draft.ocr_base_url || '',
-      model: draft.ocr_model || '',
-    }
-
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/test/ocr`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify(payload),
-    })
-    const data = await res.json()
-    testResult.ocr = { ok: !!data.ok, msg: data.msg || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
-  } catch {
-    testResult.ocr = { ok: false, msg: t('ui.cannotConnect') }
-  } finally {
-    testing.ocr = false
-  }
-}
-
-async function testFunasr() {
-  testing.funasr = true
-  testResult.funasr = null
-  try {
-    if (!draft.funasr_base_url) {
-      testResult.funasr = { ok: false, msg: t('ui.enterABaseUrl') }
-      return
-    }
-    const payload = {
-      api_key: draft.funasr_api_key || '',
-      base_url: draft.funasr_base_url || '',
-      model: draft.funasr_model || '',
-    }
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/test/funasr`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify(payload),
-    })
-    const data = await res.json()
-    testResult.funasr = { ok: !!data.ok, msg: data.msg || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
-  } catch {
-    testResult.funasr = { ok: false, msg: t('ui.cannotConnect') }
-  } finally {
-    testing.funasr = false
-  }
-}
-
-async function testTts() {
-  testing.tts = true
-  testResult.tts = null
-  try {
-    if (!draft.tts_base_url) {
-      testResult.tts = { ok: false, msg: t('ui.enterABaseUrl') }
-      return
-    }
-    const payload = {
-      api_key: draft.tts_api_key || '',
-      base_url: draft.tts_base_url || '',
-      model: draft.tts_model || '',
-      voice: draft.tts_voice || 'deniz',
-    }
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/test/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify(payload),
-    })
-    const data = await res.json()
-    testResult.tts = { ok: !!data.ok, msg: data.msg || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
-  } catch {
-    testResult.tts = { ok: false, msg: t('ui.cannotConnect') }
-  } finally {
-    testing.tts = false
-  }
-}
-
-async function testWebSearch() {
-  testing.websearch = true
-  testResult.websearch = null
-  try {
-    const res = await fetch(`${import.meta.env.VITE_API_BASE || ''}/api/settings/test/web-search`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify({ base_url: draft.searxng_base_url || '' }),
-    })
-    const data = await res.json()
-    testResult.websearch = { ok: !!data.ok, msg: data.msg || (data.ok ? t('ui.connected') : t('ui.connectionFailed')) }
-  } catch {
-    testResult.websearch = { ok: false, msg: t('ui.cannotConnect') }
-  } finally {
-    testing.websearch = false
-  }
-}
-
+const testOcr = () => testConnection('ocr', 'ocr', {
+  api_key: draft.ocr_api_key || '',
+  base_url: draft.ocr_base_url || '',
+  model: draft.ocr_model || '',
+})
+const testFunasr = () => testConnection('funasr', 'funasr', {
+  api_key: draft.funasr_api_key || '',
+  base_url: draft.funasr_base_url || '',
+  model: draft.funasr_model || '',
+})
+const testTts = () => testConnection('tts', 'tts', {
+  api_key: draft.tts_api_key || '',
+  base_url: draft.tts_base_url || '',
+  model: draft.tts_model || '',
+  voice: draft.tts_voice || 'deniz',
+})
+const testWebSearch = () => testConnection('websearch', 'web-search', { base_url: draft.searxng_base_url || '' }, false)
 
 function showToast(msg: string, type: 'success' | 'error') {
   toast.msg = msg
@@ -1432,27 +1342,27 @@ function showToast(msg: string, type: 'success' | 'error') {
   gap: 10px;
   padding: 12px 14px;
   margin-bottom: 20px;
-  background: #fff8e1;
-  border: 1px solid #ffe082;
+  background: light-dark(#fff8e1, #2f2916);
+  border: 1px solid light-dark(#ffe082, #53471e);
   border-radius: 8px;
   font-size: 13px;
-  color: #5d4037;
+  color: light-dark(#5d4037, #d8b5aa);
   line-height: 1.5;
 }
 .warning-banner strong {
   display: block;
   margin-bottom: 2px;
-  color: #e65100;
+  color: light-dark(#e65100, #fea383);
   font-size: 13px;
 }
 .warning-banner p {
   margin: 0;
   font-size: 12px;
-  color: #795548;
+  color: light-dark(#795548, #dcb3a4);
 }
 .warning-icon {
   flex-shrink: 0;
-  color: #f57c00;
+  color: light-dark(#f57c00, #ffa56a);
   margin-top: 1px;
 }
 
@@ -1466,8 +1376,8 @@ function showToast(msg: string, type: 'success' | 'error') {
   vertical-align: middle;
 }
 .radio-tag.recommend {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: light-dark(#e8f5e9, #242e25);
+  color: light-dark(#2e7d32, #88d487);
 }
 
 
@@ -1498,7 +1408,7 @@ label {
 }
 .optional {
   font-weight: 400;
-  color: var(--text-disabled);
+  color: var(--text-tertiary);
 }
 
 .input {
@@ -1508,7 +1418,7 @@ label {
   border-radius: 6px;
   font-size: 13px;
   color: var(--text-primary);
-  background: #fff;
+  background: var(--bg-white);
   box-sizing: border-box;
   transition: border-color 0.15s;
   outline: none;
@@ -1532,7 +1442,7 @@ label {
   justify-content: center;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: #fff;
+  background: var(--bg-white);
   cursor: pointer;
   color: var(--text-tertiary);
   transition: background 0.15s;
@@ -1563,7 +1473,7 @@ label {
 
 .field-hint {
   font-size: 12px;
-  color: var(--text-disabled);
+  color: var(--text-tertiary);
   margin: 4px 0 0;
 }
 
@@ -1594,7 +1504,7 @@ label {
 .switch-sub {
   font-size: 12px;
   font-weight: 400;
-  color: var(--text-disabled);
+  color: var(--text-tertiary);
   line-height: 1.5;
 }
 .switch {
@@ -1603,10 +1513,10 @@ label {
   width: 40px;
   height: 22px;
   border-radius: 999px;
-  background: #d0d0cc;
+  background: light-dark(#d0d0cc, #333330);
   transition: background 0.15s;
 }
-.switch.on { background: var(--text-primary); }
+.switch.on { background: var(--bg-inverse); }
 .switch input {
   position: absolute;
   inset: 0;
@@ -1641,7 +1551,7 @@ label {
 .btn-save {
   margin-left: auto;
   padding: 8px 20px;
-  background: var(--text-primary);
+  background: var(--bg-inverse);
   color: #fff;
   border: none;
   border-radius: var(--radius-full);
@@ -1670,7 +1580,7 @@ label {
   font-size: 13px;
   margin-right: auto;
 }
-.test-result.ok { color: #2e7d32; }
+.test-result.ok { color: light-dark(#2e7d32, #88d487); }
 .test-result.fail { color: var(--error-color); }
 
 
@@ -1686,8 +1596,8 @@ label {
   z-index: 9999;
   pointer-events: none;
 }
-.toast.success { background: var(--text-primary); color: #fff; }
-.toast.error   { background: var(--error-color); color: #fff; }
+.toast.success { background: var(--bg-inverse); color: #fff; }
+.toast.error   { background: var(--error-fill); color: #fff; }
 
 .toast-enter-active, .toast-leave-active { transition: opacity 0.25s, transform 0.25s; }
 .toast-enter-from, .toast-leave-to { opacity: 0; transform: translateX(-50%) translateY(8px); }
@@ -1703,7 +1613,7 @@ label {
   z-index: 10000;
 }
 .modal-card {
-  background: #fff;
+  background: var(--bg-white);
   border-radius: var(--radius-xl);
   width: 440px;
   max-width: 90vw;
@@ -1745,7 +1655,7 @@ label {
   padding: 8px 18px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
-  background: #fff;
+  background: var(--bg-white);
   color: var(--text-secondary);
   font-size: 13px;
   cursor: pointer;
@@ -1756,7 +1666,7 @@ label {
   padding: 8px 18px;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--error-color);
+  background: var(--error-fill);
   color: #fff;
   font-size: 13px;
   font-weight: 500;
@@ -1779,14 +1689,14 @@ label {
 }
 .overview-card {
   padding: 16px;
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .overview-card:hover {
-  border-color: #ccc;
+  border-color: light-dark(#ccc, #484848);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 .overview-card-header {
@@ -1807,12 +1717,12 @@ label {
   border-radius: 10px;
 }
 .overview-badge.configured {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: light-dark(#e8f5e9, #242e25);
+  color: light-dark(#2e7d32, #88d487);
 }
 .overview-badge.unconfigured {
-  background: #fff3e0;
-  color: #e65100;
+  background: light-dark(#fff3e0, #322919);
+  color: light-dark(#e65100, #fea383);
 }
 .overview-card-detail {
   font-size: 12px;
@@ -1823,7 +1733,7 @@ label {
   text-overflow: ellipsis;
 }
 .overview-card-detail.muted {
-  color: #aaa;
+  color: light-dark(#aaa, #868686);
 }
 .overview-card.disabled-card {
   opacity: 0.6;
@@ -1875,5 +1785,36 @@ label {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+@media (max-width: 720px) {
+  .settings-layout {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    width: 100%;
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .settings-nav .nav-item {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .settings-content {
+    min-height: 0;
+    padding: 16px 12px 48px;
+  }
+
+  .overview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-actions {
+    flex-wrap: wrap;
+  }
 }
 </style>

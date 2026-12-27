@@ -125,13 +125,6 @@ async def _discard_cancelled_file(session_factory, file_id: str, project_id: str
         logger.warning(f"could not remove vectors of stopped file {file_id}: {exc}")
 
 
-def _exception_message(exc: BaseException) -> str:
-    message = str(exc).strip()
-    if message:
-        return message
-    return exc.__class__.__name__
-
-
 async def _safe_rollback(db) -> None:
     last_exc: Exception | None = None
     for attempt in range(20):
@@ -300,6 +293,8 @@ async def on_startup(ctx: dict) -> None:
         logger.exception("Could not restart interrupted deep research jobs")
     from services.feature_agent_trace_service import cleanup_expired_feature_agent_traces
     await cleanup_expired_feature_agent_traces()
+
+    ctx["keyword_index_task"] = asyncio.create_task(_refresh_keyword_index())
 
     logger.info("ARQ worker started")
 
@@ -720,6 +715,7 @@ async def parse_file_task(
             await _raise_if_file_cancelled(file_id)
             db_file.status = "ready"
             await progress.finish()
+            await _index_keywords(project_id, file_id)
 
             try:
                 if llm_cfg and segment_summaries:
@@ -779,6 +775,29 @@ async def parse_file_task(
         if stop_reason == "task_cancelled":
             raise asyncio.CancelledError()
     return {"status": "cancelled", "file_id": file_id}
+
+
+async def _index_keywords(project_id: str, file_id: str) -> None:
+    """Fill the keyword index for a finished source. Searching does it too when this fails."""
+    from services import keyword_search
+
+    try:
+        await asyncio.to_thread(keyword_search.index_file, project_id, file_id)
+    except Exception:
+        logger.warning("Could not index %s for keyword search", file_id, exc_info=True)
+
+
+async def _refresh_keyword_index() -> None:
+    """At startup: index the sources of older versions and forget deleted ones, one at a time."""
+    from services import keyword_search
+
+    try:
+        await asyncio.to_thread(keyword_search.prune)
+        for project_id, file_id in await asyncio.to_thread(keyword_search.missing_files):
+            await asyncio.to_thread(keyword_search.index_file, project_id, file_id)
+            await asyncio.sleep(0.05)  # Leave the processor to requests.
+    except Exception:
+        logger.warning("Could not refresh the keyword index", exc_info=True)
 
 
 async def _queue_vector_rebuild(file_id: str, output_language: str | None) -> None:
@@ -954,6 +973,7 @@ async def reembed_file_task(
                 db_file.error_message = None
                 db_file.processing_message = None
                 await progress.finish()
+                await _index_keywords(project_id, file_id)
                 logger.info(f"[{file_name}] re-embedded {len(segments)} segments and {len(images)} images (dim={dim})")
                 return {"status": "ok", "file_id": file_id, "segments": len(segments), "images": len(images)}
 
@@ -1452,7 +1472,7 @@ async def generate_workflow_task(
 
     try:
         if not output_language:
-            raise ValueError(ui_msg("output_language_missing"))
+            raise UserFacingError(ui_msg("output_language_missing"))
 
         await _raise_if_workflow_cancelled(session_factory, workflow_id)
 
@@ -1559,7 +1579,7 @@ async def generate_workflow_task(
             wf = await db.get(Workflow, workflow_id)
             if wf:
                 wf.status = "failed"
-                wf.error_message = ui_msg("planning_failed", error=exc)
+                wf.error_message = str(exc) if isinstance(exc, UserFacingError) else ui_msg("planning_failed", error=user_error_message(exc))
                 wf.finished_at = datetime.now(timezone.utc)
                 await db.commit()
         raise
@@ -1766,7 +1786,7 @@ async def generate_workflow_task(
             await mark_feature_failed(item, message)
             return step_id, False, message
         except Exception as exc:
-            message = _exception_message(exc)
+            message = user_error_message(exc)
             logger.exception(
                 "[workflow] step failed workflow_id=%s step=%d/%d step_id=%s feature_id=%s name=%r "
                 "elapsed=%.2fs error=%s",
@@ -1908,7 +1928,7 @@ async def generate_workflow_task(
                     await mark_feature_cancelled(item)
                     raise
                 except Exception as exc:
-                    message = _exception_message(exc)
+                    message = user_error_message(exc)
                     await mark_feature_failed(item, message)
                     result = (step_id, False, message)
 
@@ -2175,7 +2195,7 @@ async def generate_feature_task(
         if feature_type in ("audio_overview", "podcast"):
             tts_enabled, tts_base_url, tts_model, tts_api_key, tts_voice = await app_config.resolve_tts_config()
             if not tts_enabled:
-                raise RuntimeError(ui_msg("tts_not_configured"))
+                raise UserFacingError(ui_msg("tts_not_configured"))
             tts_config = (tts_base_url or "", tts_api_key or "", tts_model or "", tts_voice or "deniz")
 
         citation_state = CitationState()
@@ -2231,7 +2251,7 @@ async def generate_feature_task(
                 )
                 turns = split_dialogue(script_text)
                 if len(turns) < 4:
-                    raise RuntimeError(ui_msg("podcast_not_dialogue"))
+                    raise UserFacingError(ui_msg("podcast_not_dialogue"))
                 speaker_voices = {"HOST": voices[0], "GUEST": voices[1] if len(voices) > 1 else voices[0]}
                 _, mime_type = await tts_client.synthesize_dialogue_to_file(
                     turns=turns,
@@ -2243,7 +2263,7 @@ async def generate_feature_task(
             else:
                 narration_text = blocks_to_speech_text(blocks)
                 if not narration_text:
-                    raise RuntimeError(ui_msg("tts_no_narration"))
+                    raise UserFacingError(ui_msg("tts_no_narration"))
                 _, mime_type = await tts_client.synthesize_to_file(
                     text=narration_text,
                     output_dir=output_dir,
@@ -2283,7 +2303,7 @@ async def generate_feature_task(
             feature = await db.get(Feature, feature_id)
             if feature:
                 feature.status = "failed"
-                feature.error_message = _exception_message(exc)
+                feature.error_message = user_error_message(exc)
                 feature.finished_at = datetime.now(timezone.utc)
                 await db.commit()
         raise

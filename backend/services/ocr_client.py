@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import httpx
+from utils.errors import service_error_text
 from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger("ocr_client")
@@ -471,8 +472,8 @@ class PDFOCRClient:
 
             assert resp is not None
             if resp.status_code not in (200, 201):
-                error_msg = _extract_error_message(resp)
-                logger.error(error_msg)
+                logger.error("OCR service returned HTTP %d: %s", resp.status_code, resp.text[:500])
+                error_msg = service_error_text("ocr", status=resp.status_code)
                 return OCRResult(markdown="", content_list=[], success=False, error_message=error_msg)
 
             result = resp.json()
@@ -519,18 +520,11 @@ class PDFOCRClient:
                 images={},
             )
 
-        except httpx.ConnectError:
-            error_msg = ui_msg("ocr_cannot_connect", url=self.base_url)
-            logger.error(error_msg)
-            return OCRResult(markdown="", content_list=[], success=False, error_message=error_msg)
-        except httpx.TimeoutException:
-            error_msg = ui_msg("ocr_timeout", seconds=self.timeout)
-            logger.error(error_msg)
-            return OCRResult(markdown="", content_list=[], success=False, error_message=error_msg)
-        except Exception as e:
-            error_msg = ui_msg("ocr_failed", error=e)
-            logger.exception(error_msg)
-            return OCRResult(markdown="", content_list=[], success=False, error_message=error_msg)
+        except Exception as exc:
+            logger.exception("OCR request to %s failed", self.base_url)
+            return OCRResult(
+                markdown="", content_list=[], success=False, error_message=service_error_text("ocr", exc)
+            )
 
     async def health_check(self) -> tuple[bool, str]:
         target_url = _build_ocr_url(self.base_url)

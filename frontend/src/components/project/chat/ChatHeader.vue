@@ -25,7 +25,6 @@
     <div class="chat-header-actions">
       <button
         class="header-action-btn"
-        :disabled="isStreaming"
         :title="$t('ui.newChat2')"
         @click="emit('create-session')"
       >

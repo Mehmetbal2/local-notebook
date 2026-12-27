@@ -258,6 +258,57 @@ ensure_frontend_deps() {
   fi
 }
 
+# True when the interface was never built or a source file changed since the last build.
+frontend_build_outdated() {
+  local fe="$PROJECT_ROOT/frontend"
+  local built="$fe/dist/index.html"
+  [[ -f "$built" ]] || return 0
+  [[ -n "$(find "$fe/src" "$fe/public" "$fe/index.html" "$fe/vite.config.ts" "$fe/package-lock.json" \
+    -newer "$built" -print 2>/dev/null | head -n 1)" ]]
+}
+
+# Build into a separate folder and swap it in, so a failed build leaves the last working
+# interface in place.
+build_frontend_bundle() {
+  local fe="$PROJECT_ROOT/frontend"
+  echo "Building the interface..."
+  if (cd "$fe" && "$NODE_BIN" ./node_modules/vite/bin/vite.js build --outDir dist.new --emptyOutDir --logLevel warn); then
+    rm -rf "$fe/dist"
+    mv "$fe/dist.new" "$fe/dist"
+    return 0
+  fi
+  rm -rf "$fe/dist.new"
+  if [[ -f "$fe/dist/index.html" ]]; then
+    echo "Warning: the interface could not be built; the previous build is used."
+    return 0
+  fi
+  echo "Error: the interface could not be built (see the messages above)."
+  return 1
+}
+
+# Wait until an address answers. Prints the end of the log when the program stopped instead.
+wait_until_ready() {
+  local name="$1" url="$2" pid_file="$3" log_file="$4" tries="${5:-120}"
+  local i
+  command -v curl >/dev/null 2>&1 || return 0
+  for ((i = 0; i < tries; i++)); do
+    if curl -fsS --noproxy '*' --max-time 2 -o /dev/null "$url" 2>/dev/null; then
+      # An answer at the first try may come from another program that already uses the port.
+      [[ "$i" -gt 0 ]] || sleep 1
+      if is_running "$pid_file"; then
+        return 0
+      fi
+    fi
+    if ! is_running "$pid_file"; then
+      echo "Error: $name stopped while starting. Last lines of $log_file:"
+      tail -n 15 "$log_file" 2>/dev/null || true
+      return 1
+    fi
+    sleep 0.5
+  done
+  echo "Warning: $name has not answered yet; it may still be starting. Log: $log_file"
+}
+
 start_services() {
   local detach=false
   local build_frontend=false
@@ -271,9 +322,14 @@ start_services() {
 
   ensure_frontend_deps
 
-  if [[ "$build_frontend" == "true" ]] || [[ ! -d "$PROJECT_ROOT/frontend/dist" ]]; then
-    echo "Building frontend..."
-    (cd "$PROJECT_ROOT/frontend" && "$NODE_BIN" ./node_modules/vue-tsc/bin/vue-tsc.js -b && "$NODE_BIN" ./node_modules/vite/bin/vite.js build)
+  # FRONTEND_DEV=1 serves the source files directly (changes show without a restart).
+  if [[ "${FRONTEND_DEV:-0}" != "1" ]]; then
+    if [[ "$build_frontend" == "true" ]]; then
+      (cd "$PROJECT_ROOT/frontend" && "$NODE_BIN" ./node_modules/vue-tsc/bin/vue-tsc.js -b)
+    fi
+    if [[ "$build_frontend" == "true" ]] || frontend_build_outdated; then
+      build_frontend_bundle
+    fi
   fi
 
   start_searxng
@@ -320,12 +376,20 @@ start_services() {
       # The interface is plain HTTP, so by default only this computer can open it: on a
       # network, passwords and session tokens would travel unencrypted. FRONTEND_HOST=0.0.0.0
       # opens it to other devices on a network you trust (see docs/OPERATIONS.md).
-      VITE_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT" nohup "$NODE_BIN" ./node_modules/vite/bin/vite.js \
+      # "preview" serves the finished build in dist/ and forwards /api like the dev server does.
+      vite_mode=(preview --strictPort)
+      if [[ "${FRONTEND_DEV:-0}" == "1" ]]; then
+        vite_mode=(dev)
+      fi
+      VITE_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT" nohup "$NODE_BIN" ./node_modules/vite/bin/vite.js "${vite_mode[@]}" \
         --host "${FRONTEND_HOST:-127.0.0.1}" --port "$FRONTEND_PORT" \
         < /dev/null >> "$LOG_DIR/frontend.log" 2>&1 &
       echo $! > "$FRONTEND_PID_FILE"
     )
   fi
+
+  wait_until_ready "Backend" "http://127.0.0.1:$BACKEND_PORT/health" "$BACKEND_PID_FILE" "$LOG_DIR/backend.log"
+  wait_until_ready "Frontend" "http://127.0.0.1:$FRONTEND_PORT/" "$FRONTEND_PID_FILE" "$LOG_DIR/frontend.log" 60
 
   echo ""
   echo "Local Notebook is running:"

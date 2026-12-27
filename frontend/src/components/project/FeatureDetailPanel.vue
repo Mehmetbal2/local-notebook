@@ -492,7 +492,7 @@ async function downloadAs(format: 'md' | 'doc') {
 
   // Word opens HTML saved with a .doc extension; this keeps headings, lists and tables.
   const body = markRtlForWord(sanitizeHtml(marked.parse(markdown, { async: false }) as string))
-  const html = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title></title><style>body{font-family:Calibri,Arial,sans-serif;mso-bidi-font-family:'Times New Roman';font-size:11pt;line-height:1.5}h1{font-size:20pt}h2{font-size:15pt}h3{font-size:12pt}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4pt 6pt}blockquote{margin-left:0;padding-left:10pt;border-left:3pt solid #bbb;color:#444}</style></head><body dir="auto">${body}</body></html>`
+  const html = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title></title><style>body{font-family:Calibri,Arial,sans-serif;mso-bidi-font-family:'Times New Roman';font-size:11pt;line-height:1.5}h1{font-size:20pt}h2{font-size:15pt}h3{font-size:12pt}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4pt 6pt}blockquote{margin-left:0;padding-left:10pt;border-left:3pt solid #bbb;color:light-dark(#444, #c4c4c4)}</style></head><body dir="auto">${body}</body></html>`
   saveBlob(new Blob(['\ufeff', html], { type: 'application/msword' }), `${safeFileName()}.doc`)
 }
 
@@ -786,7 +786,7 @@ function getFeatureStatusClass(status: string): string {
   display: flex;
   align-items: center;
   padding: 8px 16px;
-  background: #fff;
+  background: var(--bg-white);
   flex-shrink: 0;
   gap: 8px;
   border-radius: 16px 16px 0 0;
@@ -795,7 +795,7 @@ function getFeatureStatusClass(status: string): string {
 .panel-title {
   font-size: 16px;
   font-weight: 600;
-  color: #111827;
+  color: light-dark(#111827, #dae5fb);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -814,18 +814,18 @@ function getFeatureStatusClass(status: string): string {
 }
 
 .panel-title.editable:hover {
-  color: #3b82f6;
+  color: light-dark(#3b82f6, #98bfff);
 }
 
 .panel-title-input {
   font-size: 16px;
   font-weight: 600;
-  color: #111827;
+  color: light-dark(#111827, #dae5fb);
   border: 1px solid #3b82f6;
   border-radius: 4px;
   padding: 4px 8px;
   outline: none;
-  background: white;
+  background: var(--bg-white);
   width: 100%;
   min-width: 100px;
 }
@@ -841,14 +841,14 @@ function getFeatureStatusClass(status: string): string {
   background: transparent;
   border-radius: 6px;
   cursor: pointer;
-  color: #6b7280;
+  color: light-dark(#6b7280, #9da4b3);
   transition: all 0.2s;
   margin-left: auto;
 }
 
 .panel-toggle-btn:hover {
-  background: #f3f4f6;
-  color: #111827;
+  background: light-dark(#f3f4f6, #2a2a2c);
+  color: light-dark(#111827, #dae5fb);
 }
 
 .feature-report-content {
@@ -870,7 +870,7 @@ function getFeatureStatusClass(status: string): string {
 }
 
 .feature-heading {
-  color: #111827;
+  color: light-dark(#111827, #dae5fb);
   margin: 0 0 16px 0;
   line-height: 1.4;
 }
@@ -900,7 +900,7 @@ h6.feature-heading {
 }
 
 .feature-paragraph {
-  color: #374151;
+  color: light-dark(#374151, #bbc8db);
   font-size: 15px;
   line-height: 1.75;
   margin: 0 0 16px 0;
@@ -910,15 +910,15 @@ h6.feature-heading {
   margin: 0 0 16px 0;
   padding: 12px 16px;
   border-left: 4px solid #3b82f6;
-  background: #f8fafc;
-  color: #4b5563;
+  background: light-dark(#f8fafc, #1e1f24);
+  color: light-dark(#4b5563, #aeb9ca);
   font-style: italic;
 }
 
 .feature-list {
   margin: 0 0 16px 0;
   padding-left: 24px;
-  color: #374151;
+  color: light-dark(#374151, #bbc8db);
   font-size: 15px;
   line-height: 1.75;
 }
@@ -941,23 +941,23 @@ h6.feature-heading {
 .feature-table th,
 .feature-table td {
   padding: 10px 12px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid light-dark(#e5e7eb, #46484b);
   text-align: left;
   vertical-align: top;
 }
 
 .feature-table th {
-  background: #f9fafb;
+  background: light-dark(#f9fafb, #1e1f24);
   font-weight: 600;
-  color: #374151;
+  color: light-dark(#374151, #bbc8db);
 }
 
 .feature-table tbody tr:nth-child(even) {
-  background: #f9fafb;
+  background: light-dark(#f9fafb, #1e1f24);
 }
 
 .feature-table tbody tr:hover {
-  background: #f3f4f6;
+  background: light-dark(#f3f4f6, #2a2a2c);
 }
 
 .feature-table :deep(strong) {
@@ -1012,7 +1012,7 @@ h6.feature-heading {
 .feature-image figcaption {
   margin-top: 8px;
   font-size: 13px;
-  color: #6b7280;
+  color: light-dark(#6b7280, #9da4b3);
   text-align: center;
 }
 
@@ -1034,7 +1034,7 @@ h6.feature-heading {
   width: 100%;
   margin-top: 8px;
   font-size: 13px;
-  color: #6b7280;
+  color: light-dark(#6b7280, #9da4b3);
   text-align: center;
 }
 
@@ -1050,7 +1050,7 @@ h6.feature-heading {
 .feature-video figcaption {
   margin-top: 8px;
   font-size: 13px;
-  color: #6b7280;
+  color: light-dark(#6b7280, #9da4b3);
   text-align: center;
 }
 
@@ -1058,7 +1058,7 @@ h6.feature-heading {
   margin: 0 0 18px 0;
   padding: 14px 16px;
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(255, 247, 237, 0.95) 0%, rgba(254, 243, 199, 0.55) 100%);
+  background: linear-gradient(135deg, light-dark(rgba(255, 247, 237, 0.95), rgba(46, 40, 32, 0.95)) 0%, light-dark(rgba(254, 243, 199, 0.55), rgba(52, 42, 0, 0.55)) 100%);
   border: 1px solid rgba(234, 88, 12, 0.22);
 }
 
@@ -1084,7 +1084,7 @@ h6.feature-heading {
   height: 30px;
   border-radius: 8px;
   background: rgba(234, 88, 12, 0.14);
-  color: #c2410c;
+  color: light-dark(#c2410c, #ffa385);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1094,7 +1094,7 @@ h6.feature-heading {
 .feature-audio-title {
   font-size: 14px;
   font-weight: 600;
-  color: #1f2937;
+  color: light-dark(#1f2937, #cedbee);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1102,8 +1102,8 @@ h6.feature-heading {
 
 .feature-audio-caption {
   font-size: 12px;
-  color: #9a3412;
-  background: rgba(255, 255, 255, 0.72);
+  color: light-dark(#9a3412, #ffa287);
+  background: light-dark(rgba(255, 255, 255, 0.72), rgba(30, 31, 36, 0.72));
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid rgba(234, 88, 12, 0.16);
@@ -1118,15 +1118,15 @@ h6.feature-heading {
   border-radius: 8px;
   font-size: 12px;
   font-weight: 500;
-  color: #c2410c;
-  background: rgba(255, 255, 255, 0.85);
+  color: light-dark(#c2410c, #ffa385);
+  background: light-dark(rgba(255, 255, 255, 0.85), rgba(30, 31, 36, 0.85));
   border: 1px solid rgba(234, 88, 12, 0.24);
   cursor: pointer;
   transition: background 0.15s ease;
 }
 
 .feature-audio-download:hover {
-  background: #ffffff;
+  background: var(--bg-white);
 }
 
 .feature-audio-element {
@@ -1142,8 +1142,8 @@ h6.feature-heading {
   padding: 0 5px;
   font-size: 11px;
   font-weight: 500;
-  color: #3b82f6;
-  background: #eff6ff;
+  color: light-dark(#3b82f6, #98bfff);
+  background: light-dark(#eff6ff, #252b31);
   border-radius: 9px;
   cursor: pointer;
   vertical-align: middle;
@@ -1154,8 +1154,8 @@ h6.feature-heading {
 }
 
 .inline-citation:hover {
-  background: #dbeafe;
-  color: #2563eb;
+  background: light-dark(#dbeafe, #222e3d);
+  color: light-dark(#2563eb, #9bbeff);
 }
 
 .inline-citation.active {
@@ -1166,7 +1166,7 @@ h6.feature-heading {
 .report-error {
   padding: 24px;
   text-align: center;
-  color: #ef4444;
+  color: light-dark(#ef4444, #fea199);
 }
 
 .report-error p {
@@ -1181,7 +1181,7 @@ h6.feature-heading {
   justify-content: center;
   flex-direction: column;
   gap: 12px;
-  color: #6b7280;
+  color: light-dark(#6b7280, #9da4b3);
   text-align: center;
 }
 
@@ -1196,7 +1196,7 @@ h6.feature-heading {
   border-radius: 9999px;
   background:
     radial-gradient(farthest-side, #2563eb 94%, transparent) top / 4px 4px no-repeat,
-    conic-gradient(#2563eb 20%, #dbeafe 0);
+    conic-gradient(#2563eb 20%, light-dark(#dbeafe, #222e3d) 0);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
   mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
   animation: featureSpinnerRotate 0.8s linear infinite;
@@ -1211,7 +1211,7 @@ h6.feature-heading {
 }
 
 .feature-text :deep(code) {
-  background: #f3f4f6;
+  background: light-dark(#f3f4f6, #2a2a2c);
   padding: 2px 6px;
   border-radius: 4px;
   font-family: monospace;
@@ -1255,8 +1255,8 @@ h6.feature-heading {
 }
 
 .feature-status-badge.status-completed {
-  background: #dcfce7;
-  color: #16a34a;
+  background: light-dark(#dcfce7, #153121);
+  color: light-dark(#16a34a, #7ed58f);
 }
 
 .feature-status-badge.status-failed {

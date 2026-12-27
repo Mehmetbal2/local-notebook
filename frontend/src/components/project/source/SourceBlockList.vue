@@ -118,7 +118,7 @@ function getBlockImagePreviewUrl(block: FileContent['blocks'][number]): string {
 
 .preview-block.image-block.highlighted {
   padding: 8px;
-  background: rgba(216, 180, 254, 0.2);
+  background: light-dark(rgba(216, 180, 254, 0.2), rgba(62, 42, 81, 0.2));
 }
 
 .table-caption {
@@ -168,7 +168,7 @@ function getBlockImagePreviewUrl(block: FileContent['blocks'][number]): string {
 }
 
 .preview-block.table-block.highlighted .table-content :deep(table) {
-  background: rgba(216, 180, 254, 0.2);
+  background: light-dark(rgba(216, 180, 254, 0.2), rgba(62, 42, 81, 0.2));
 }
 
 .preview-block.highlighted {
@@ -176,7 +176,7 @@ function getBlockImagePreviewUrl(block: FileContent['blocks'][number]): string {
 }
 
 .highlight-text {
-  background: rgba(216, 180, 254, 0.5);
+  background: light-dark(rgba(216, 180, 254, 0.5), rgba(62, 42, 81, 0.5));
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   padding: 0 4px;

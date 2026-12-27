@@ -156,7 +156,6 @@ export interface Message {
   agent_role?: 'default' | 'analysis' | 'general'
   _error?: string
   has_partial?: boolean
-  pending_id_sync?: boolean
 }
 
 

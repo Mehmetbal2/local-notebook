@@ -2,7 +2,7 @@
 
 Bu kılavuz Local Notebook'un nasıl çalıştığını anlatır: bir belgeyi yüklediğiniz andan bir soruya atıflı yanıt aldığınız ana kadar her adımı, bu adımların kurallarını ve sınırlarını, bir şey ters gittiğinde ne olduğunu. Kullanım ipuçlarından çok "perde arkasını" anlatır; kurulum için [README](../README.md), işletim ve ortam değişkenleri için [OPERATIONS](OPERATIONS.md) belgesine bakın.
 
-Kılavuzdaki sayılar uygulamanın **v1.0.0** sürümündeki varsayılan değerlerdir. Değiştirilebilenlerin ortam değişkeni adı yanında verilmiştir.
+Kılavuzdaki sayılar uygulamanın varsayılan değerleridir; v1.0.0'dan sonra değişen davranışlar [CHANGELOG](../CHANGELOG.md) dosyasında yazılıdır. Değiştirilebilenlerin ortam değişkeni adı yanında verilmiştir.
 
 ## İçindekiler
 
@@ -11,7 +11,7 @@ Kılavuzdaki sayılar uygulamanın **v1.0.0** sürümündeki varsayılan değerl
 3. [Veriler nerede ve nasıl tutulur](#3-veriler-nerede-ve-nasıl-tutulur)
 4. [Kaynak işleme hattı](#4-kaynak-işleme-hattı)
 5. [Parçalar, özetler ve dosya özeti](#5-parçalar-özetler-ve-dosya-özeti)
-6. [Vektörler ve anlamsal arama](#6-vektörler-ve-anlamsal-arama)
+6. [Vektörler ve kaynaklarda arama](#6-vektörler-ve-kaynaklarda-arama)
 7. [Sohbet: bir yanıt nasıl üretilir](#7-sohbet-bir-yanıt-nasıl-üretilir)
 8. [Atıflar: yanıttan paragrafa](#8-atıflar-yanıttan-paragrafa)
 9. [Hızlı araçlar, kapsamlı raporlar ve derin araştırma](#9-hızlı-araçlar-kapsamlı-raporlar-ve-derin-araştırma)
@@ -85,7 +85,7 @@ flowchart TB
 
 | Bileşen | Görev | Varsayılan |
 |---|---|---|
-| Arayüz | Vite ile çalışan Vue 3 uygulaması | `FRONTEND_PORT=8080` |
+| Arayüz | Vue 3 uygulaması; hazır derlemesi sunulur, kod değişince açılışta yeniden derlenir | `FRONTEND_PORT=8080` |
 | Arka uç | API, sohbet akışı (SSE), arka plan görevleri | `BACKEND_PORT=8081` |
 | Görev kuyruğu | Ayrıştırma, vektörleme, araçlar ve raporlar; arka uç sürecinin içinde çalışır, Redis gerekmez | Aynı anda 4 iş (`WORKER_MAX_JOBS`), iş başına en çok 1 saat (`WORKER_JOB_TIMEOUT`) |
 | SQLite | Kullanıcılar, projeler, parçalar, sohbetler, ayarlar | WAL kipi |
@@ -101,6 +101,7 @@ flowchart TB
 2. Eski yedek artıklarını temizler (bkz. [13](#13-kullanıcılar-güvenlik-ve-yönetim)).
 3. Veritabanını hazırlar, ilk açılışta rastgele bir yönetici şifresi ve kalıcı bir gizli anahtar üretir.
 4. Görev kuyruğunu başlatır ve yarıda kalmış işleri ("işleniyor" durumunda takılı dosyalar) yeniden kuyruğa alır.
+5. Kelime dizininde eksik kaynak varsa arka planda ekler.
 
 ---
 
@@ -112,6 +113,7 @@ Her şey `LOCAL_NOTEBOOK_DATA_DIR` klasöründedir (varsayılan `./local-noteboo
 local-notebook-data/
 ├── local_notebook.db (+ -wal, -shm)   SQLite: bütün kayıtlar ve ayarlar
 ├── milvus.db/                          vektör deposu
+├── keyword_index.db                    kelime dizini (veritabanından türetilir, yedeğe girmez)
 ├── uploads/                            yüklenen özgün dosyalar
 ├── models/bge-m3/                      yerel gömme modeli
 ├── backups/                            geri yükleme öncesi güvenlik kopyaları
@@ -237,7 +239,7 @@ flowchart TD
 Alıntı cümle sonunda, olmazsa kelime sonunda kesilir. LLM'e her parçanın en çok ilk 2.000 karakteri gönderilir (parçalar zaten bundan kısadır). Özet, seçili **çıktı dilinde** yazılır.
 
 > [!NOTE]
-> Alıntıyla kalan ya da özeti başarısız olan parçalar **aramada dezavantajlı değildir**: vektörler özetten değil parçanın tam metninden üretilir (bkz. [6](#6-vektörler-ve-anlamsal-arama)). Özetin kalitesi yalnızca modelin arama sonucunda ilk gördüğü metni etkiler; model gerekirse tam metni ayrıca okur (bkz. [7](#7-sohbet-bir-yanıt-nasıl-üretilir)). Eksik parça özetleri sonradan yeniden üretilmez.
+> Alıntıyla kalan ya da özeti başarısız olan parçalar **aramada dezavantajlı değildir**: vektörler özetten değil parçanın tam metninden üretilir (bkz. [6](#6-vektörler-ve-kaynaklarda-arama)). Özetin kalitesi yalnızca modelin arama sonucunda ilk gördüğü metni etkiler; model gerekirse tam metni ayrıca okur (bkz. [7](#7-sohbet-bir-yanıt-nasıl-üretilir)). Eksik parça özetleri sonradan yeniden üretilmez.
 
 ### 5.3 Dosyanın genel özeti ve proje özeti
 
@@ -253,7 +255,7 @@ Dosyanın genel özeti **tam metinden değil, parça özetlerinden** çıkarıl�
 
 ---
 
-## 6. Vektörler ve anlamsal arama
+## 6. Vektörler ve kaynaklarda arama
 
 ### 6.1 Gömme (embedding)
 
@@ -275,10 +277,23 @@ Bütün projeler iki ortak koleksiyonu paylaşır: **metin parçaları** ve **g�
 |---|---|
 | Uzaklık ölçüsü | **L2 (Öklid)**. Normalize vektörlerde kosinüs benzerliğiyle aynı sıralamayı verir |
 | İndeks | Yerelde **IVF_FLAT**, 128 küme (Milvus sunucusunda IVF_PQ) |
-| Aramada taranan küme | 32 (yaklaşık arama; tam taramaya çok yakın sonuç) |
+| Aramada taranan küme | Yerelde hepsi (kesin sonuç); Milvus sunucusunda 32 (yaklaşık) |
 | Boyut koruması | Koleksiyonun vektör boyutu ile sorgunun boyutu farklıysa arama açık bir hatayla durur |
 
-### 6.3 Gömme modelini değiştirmek
+### 6.3 Kelime araması ve birleştirme
+
+Vektör araması anlamı bulur, ama nadir bir özel adı, terimi ya da sayıyı kaçırabilir. Bu yüzden her sorgu ayrıca bir **kelime dizininde** (SQLite FTS5) aranır:
+
+| Kural | Değer |
+|---|---|
+| Sıralama | BM25: nadir kelimeler daha ağır basar |
+| Yazım farkları | Büyük-küçük harf, aksan, hareke ve kesme işareti yok sayılır; Türkçe ekler ve Arapça ال takısı için kelime başı eşleşmesi yapılır |
+| Birleştirme | İki listenin sıraları birleştirilir (reciprocal rank fusion); ikisinde de üstte olan parça öne geçer |
+| Gömme servisi kapalıysa | Yalnızca kelime aramasıyla devam edilir, sohbet durmaz |
+
+Kelime dizini veritabanından türetilir: silinirse ya da bozulursa kendiliğinden yeniden kurulur.
+
+### 6.4 Gömme modelini değiştirmek
 
 Farklı modellerin vektörleri birbiriyle karşılaştırılamaz. Bu yüzden model değiştiğinde:
 
@@ -315,7 +330,7 @@ sequenceDiagram
     K->>API: Soru (seçili kaynaklar, web araması açık/kapalı)
     API->>LLM: Sistem talimatı + geçmiş + soru + araç listesi
     LLM->>KB: query="...", num=8
-    KB->>V: Soru vektörü ile en yakın 8 parça (+ en az 3 görsel)
+    KB->>V: Anlamca ve kelimeyle en uygun 8 parça (+ en az 3 görsel)
     V-->>KB: Parçalar
     KB-->>LLM: Özetler + [citation_1..8]
     LLM->>RS: Önemli parçaların tam metni (gerekirse komşularıyla)
@@ -328,7 +343,7 @@ sequenceDiagram
 
 | Araç | Ne yapar |
 |---|---|
-| `query_knowledge_base` | Anlamsal arama. Varsayılan **8** metin parçası ve **en az 3** görsel (sayının yarısı) döner. Sonuçlar **yalnızca özet** ve atıf numarası içerir. Ajan aramayı belirli dosyalarla sınırlayabilir |
+| `query_knowledge_base` | Anlam ve kelime araması birlikte. Varsayılan **8** metin parçası ve **en az 3** görsel (sayının yarısı) döner. Sonuçlar **yalnızca özet** ve atıf numarası içerir. Ajan aramayı belirli dosyalarla sınırlayabilir |
 | `read_segments` | Atıf numarası verilen parçaların **tam özgün metni**; tek parça için −7…+7 komşu parça da okunabilir |
 | `ask_image` | Bir görsel hakkında görsel modeline soru sorar |
 | `list_files`, `get_file_meta` | Kaynak listesi ve bilgileri |
@@ -340,20 +355,28 @@ sequenceDiagram
 | Kural | Değer |
 |---|---|
 | Arama kapsamı | Yalnızca o proje; kaynak seçiliyse yalnızca seçili kaynaklar |
-| Sıralama | En yakından uzağa; **benzerlik eşiği ve yeniden sıralama (reranker) yok**, en iyi sonuçlar her zaman gider |
+| Sıralama | Anlam ve kelime sıraları birleştirilir (bkz. [6.3](#63-kelime-araması-ve-birleştirme)); **benzerlik eşiği ve yeniden sıralama (reranker) yok**, en iyi sonuçlar her zaman gider |
 | Bir soruda araç turu | En çok **20**; son turda ajana "elindekiyle yanıtla" denir |
 | Yanıt uzunluğu | En çok 8.192 token |
-| Geçmiş | Son 40 mesaj; konuşma ~90.000 token'ı aşınca eski kısım özetlenerek sıkıştırılır |
+| Geçmiş | Konuşma ~90.000 token'ı aşınca (küçük pencereli modellerde pencere dolmaya başlayınca) eski kısım özetlenerek sıkıştırılır |
+| Bağlam penceresi | Ayarlar'da yazılıysa o değer, boşsa servisin yanıtından öğrenilen değer; sığmayan istek kısaltılıp yeniden gönderilir (bkz. [7.3](#73-modelin-okuyabildiği-uzunluk-bağlam-penceresi)) |
 | Tam metin okuma | Sistem talimatı önemli iddiaları, sayıları, adları ve alıntıları `read_segments` ile doğrulamayı ister; bu bir talimattır, zorunlu bir adım değildir |
 | Bilgi yoksa | Model kaynaklarda bulamadığını söyler; uydurmaması istenir |
 
 **Genel sohbet:** Hiç kaynak seçilmezse kaynak araçları kapanır; model yalnızca kendi bilgisiyle (ve açıksa web aramasıyla) yanıt verir.
 
-**Durdurma:** Yanıt yarıda durdurulursa o ana kadarki metin "durduruldu" etiketiyle kaydedilir.
+**Durdurma ve hata:** Yanıt yarıda durdurulursa ya da hata olursa o ana kadarki metin ve kaynakları kaydedilir; hatanın nedeni yazılır ve **Yeniden dene** düğmesi çıkar. Yanıt yazılırken başka sohbete ya da sayfaya geçilebilir; yanıt arka planda sürer.
 
 **Sohbet başlığı:** İlk sorudan sonra kısa bir başlık otomatik üretilir. Henüz adlandırılmamış sohbetler "Yeni sohbet" olarak görünür.
 
 **Dışa aktarma:** Sohbetler Word belgesi olarak indirilebilir.
+
+### 7.3 Modelin okuyabildiği uzunluk (bağlam penceresi)
+
+Her model bir seferde sınırlı uzunlukta metin okuyabilir. İstek bu sınırı aşarsa önce yanıta en az gereken kısımlar kısaltılır: eski turlardaki arama sonuçları, sonra en eski turlar, en son da o anki turun en uzun parçaları. Sorunun kendisi hiç kısaltılmaz.
+
+- **Ayarlar → Model ayarları → Bağlam penceresi** boşsa sınır, servisin "istek çok uzun" yanıtından öğrenilir ve 24 saat hatırlanır.
+- Bazı yerel sunucular (ör. varsayılan ayarıyla Ollama) sınırı aşan isteği hata vermeden sessizce keser. Böyle bir sunucuda gerçek değeri elle yazın (en az 8.192).
 
 ---
 
@@ -475,7 +498,7 @@ Kaynak panelindeki ve sonuç panelindeki arama, anlamsal değil **kelime** arama
 | Ayarlar sekmesi | İçerik |
 |---|---|
 | Genel bakış | Bütün yapılandırmanın özeti |
-| Model ayarları | Ana LLM (adres, model, API anahtarı, istek biçimi: OpenAI uyumlu ya da Anthropic), kolay görevler için ayrı bir model (isteğe bağlı; ana modelin anahtarını kullanır), görsel modeli (VLM) |
+| Model ayarları | Ana LLM (adres, model, API anahtarı, istek biçimi: OpenAI uyumlu ya da Anthropic, bağlam penceresi; **Modelleri listele** servisteki model adlarını getirir), kolay görevler için ayrı bir model (isteğe bağlı; ana modelin anahtarını kullanır), görsel modeli (VLM) |
 | Gömme | Yerel bge-m3 ya da OpenAI uyumlu API; bağlantı testi; yeniden vektörleme |
 | PDF ayrıştırma | Otomatik / Yerel / OCR; OCR servisi |
 | Ses | FunASR (yazıya dökme), TTS (seslendirme) |
@@ -540,13 +563,14 @@ flowchart LR
 
 | Nerede | Ne olur | Deneme |
 |---|---|---|
+| Sohbet, hızlı araç ve raporlarda model isteği | İstek çok uzunsa kısaltılıp yeniden gönderilir; boş yanıtta bir kez daha sorulur; 429'da beklenir (arka plan işlerinde bağlantı ve 5xx hatalarında da). Ekrana yazı gelmeye başladıktan sonra yeniden denenmez | Uzunluk 4, sohbette bekleme 2, arka planda 3 |
 | Gömme isteği | 408, 425, 429, 5xx ve bağlantı hatalarında artan beklemeyle yeniden dener (en çok 10 sn ara); yerel servis kapalıysa bir kez başlatır; 400 gibi kalıcı hatalarda hemen durur | 3 (`EMBED_MAX_ATTEMPTS`) |
 | Parça özeti | Geçici hatalarda yeniden dener; olmazsa alıntıya düşer | 5 |
 | Dosya / proje özeti | Hatayı belirten istemle yeniden dener; olmazsa yedek özet | 3 |
 | Ayrıştırma görevi | İçerik kaydedilmeden önceki hatada görev yeniden denenir; kaydedildikten sonraki hatada yalnızca vektörleme yeniden kuyruğa alınır | 3 |
 | Yeniden vektörleme | Kısa bir Milvus/veritabanı aksaklığı için | 2 |
 | Proje özeti yenileme | Geçici sağlayıcı hatası için | 2 |
-| Hızlı araç, derin araştırma, kapsamlı rapor | Yeniden denenmez (maliyet ve yinelenen içerik riski) | 1 |
+| Hızlı araç, derin araştırma, kapsamlı rapor | Görevin tamamı yeniden başlatılmaz (maliyet ve yinelenen içerik riski); yalnızca içindeki tek model isteği yukarıdaki gibi denenir | 1 |
 | Kaynak adlandırma | 150 sn içinde yanıt yoksa öneri boş kalır | 1 |
 | Web araması ek sorguları | 60 sn içinde yanıt yoksa yalnızca 1. aşama sonuçları kalır | 1 |
 | Arka uç yeniden başlatma | "İşleniyor"da takılı kaynaklar açılışta yeniden kuyruğa alınır | — |
@@ -567,7 +591,7 @@ flowchart LR
 - **Parça özetleri örnekleme dayanır.** 200 parçadan uzun kaynaklarda parçaların çoğunda özet yerine parçanın başından alıntı durur. Arama bundan etkilenmez, ama modelin arama sonucunda ilk gördüğü metin bu alıntıdır.
 - **Dosya özeti 20 parçaya dayanır.** Çok uzun bir kitabın genel özeti kitabın tamamını değil, ondan alınmış bir örneklemi yansıtır.
 - **Tam metin okuma modele bırakılmıştır.** Ajan `read_segments` çağırmadan yalnızca özetlerle yanıt yazabilir; talimat bunu önermez ama engellemez.
-- **Eşik ve yeniden sıralama yoktur.** Her aramada en yakın 8 parça, benzerlikleri düşük olsa bile modele gider; model alakasız olanları ayıklamak zorundadır.
+- **Eşik ve yeniden sıralama yoktur.** Her aramada en uygun 8 parça, benzerlikleri düşük olsa bile modele gider; model alakasız olanları ayıklamak zorundadır.
 - **Gömme API'lerinde normalizasyon sağlayıcıya bağlıdır.** Yerel bge-m3 normalize eder; bir API normalize etmiyorsa L2 sıralaması kosinüsten biraz farklı olabilir.
 - **API anahtarları düz metin saklanır** ve uygulama internete açık kullanım için sertleştirilmemiştir.
 - **Çıktıların doğruluğu modele bağlıdır.** Atıflar kaynağa bağlanır ama modelin bir parçayı yanlış yorumlamadığını garanti etmez; önemli iddiaları atıfa tıklayarak kontrol edin.

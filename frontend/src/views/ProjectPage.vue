@@ -1,5 +1,9 @@
 <template>
-  <div class="project-page" :class="{ resizing: isResizing }" @click="closeWorkflowMenu">
+  <div
+    class="project-page"
+    :class="[{ resizing: isResizing, narrow: isNarrow }, `shows-${activePanel}`]"
+    @click="closeWorkflowMenu"
+  >
 
     <header class="project-header">
       <div class="header-left">
@@ -34,11 +38,23 @@
 
     <div class="project-main">
 
+      <div v-if="isNarrow" class="panel-tabs" role="tablist">
+        <button
+          v-for="panel in PANELS"
+          :key="panel.id"
+          type="button"
+          role="tab"
+          class="panel-tab"
+          :aria-selected="activePanel === panel.id"
+          @click="activePanel = panel.id"
+        >{{ $t(panel.labelKey) }}</button>
+      </div>
+
       <div class="project-body">
 
         <SourcePanel
           ref="sourcePanelRef"
-          :collapsed="leftPanelCollapsed"
+          :collapsed="leftPanelCollapsed && !isNarrow"
           :width="leftPanelWidth"
           :show-preview="showSourcePreview"
           :files="files"
@@ -73,7 +89,7 @@
           :current-total-pages="currentTotalPages"
           :current-page-num="currentPageNum"
           :jump-to-page-input="jumpToPageInput"
-          @toggle-collapse="leftPanelCollapsed = !leftPanelCollapsed"
+          @toggle-collapse="isNarrow ? (activePanel = 'chat') : (leftPanelCollapsed = !leftPanelCollapsed)"
           @trigger-file-upload="triggerFileUpload"
           @toggle-select-all="toggleSelectAll"
           @set-file-selection="setFileSelection"
@@ -106,14 +122,14 @@
 
         <div
           class="resizer left-resizer"
-          :class="{ hidden: leftPanelCollapsed }"
+          :class="{ hidden: leftPanelCollapsed || isNarrow }"
           @mousedown="startResizeLeft"
         >
           <div class="resizer-line"></div>
         </div>
 
         <CollapsedSourceRail
-          v-if="leftPanelCollapsed"
+          v-if="leftPanelCollapsed && !isNarrow"
           :file-count="files.length"
           @expand="leftPanelCollapsed = false"
           @trigger-file-upload="triggerFileUpload"
@@ -196,14 +212,15 @@
 
       <div
         class="resizer right-resizer"
-        :class="{ hidden: rightPanelCollapsed }"
+        :class="{ hidden: rightPanelCollapsed || isNarrow }"
         @mousedown="startResizeRight"
       >
         <div class="resizer-line"></div>
       </div>
 
       <ProjectRightPanel
-        v-model:right-panel-collapsed="rightPanelCollapsed"
+        :right-panel-collapsed="rightPanelCollapsed && !isNarrow"
+        @update:right-panel-collapsed="isNarrow ? (activePanel = 'chat') : (rightPanelCollapsed = $event)"
         v-model:toolbox-mode="toolboxMode"
         :right-panel-width="rightPanelWidth"
         :show-feature-detail="showFeatureDetail"
@@ -336,24 +353,6 @@
     />
 
 
-    <ImageGenerationModal
-      :visible="imageGenerationModal.visible"
-      :mode="imageGenerationModal.mode"
-      :files="imageFilesForGeneration"
-      @close="closeImageGenerationModal"
-      @confirm="handleImageGenerationConfirm"
-    />
-
-
-    <VideoGenerationModal
-      :visible="videoGenerationModal.visible"
-      :mode="videoGenerationModal.mode"
-      :files="videoFilesForGeneration"
-      @close="closeVideoGenerationModal"
-      @confirm="handleVideoGenerationConfirm"
-    />
-
-
     <SourceNamingDialog
       :visible="namingDialog.visible"
       :files="namingDialogFiles"
@@ -433,8 +432,6 @@ import UploadSourceModal from '../components/common/UploadSourceModal.vue'
 import ToolConfigModal from '../components/common/ToolConfigModal.vue'
 import NoteEditorModal from '../components/common/NoteEditorModal.vue'
 import WorkflowConfigModal from '../components/common/WorkflowConfigModal.vue'
-import ImageGenerationModal from '../components/common/ImageGenerationModal.vue'
-import VideoGenerationModal from '../components/common/VideoGenerationModal.vue'
 import ProjectRightPanel from '../components/project/ProjectRightPanel.vue'
 import ChatPanel from '../components/project/chat/ChatPanel.vue'
 import CollapsedSourceRail from '../components/project/source/CollapsedSourceRail.vue'
@@ -445,6 +442,7 @@ import AppLogo from '../components/common/AppLogo.vue'
 import AppHeaderActions from '../components/common/AppHeaderActions.vue'
 import { useChatScroll } from '../composables/useChatScroll'
 import { useMessageRendering } from '../composables/useMessageRendering'
+import { useNarrowScreen } from '../composables/useNarrowScreen'
 import { usePanelResize } from '../composables/usePanelResize'
 import { useMessageExportSelection } from '../composables/useMessageExportSelection'
 import {
@@ -456,22 +454,21 @@ import {
   updateSessionTitle,
   generateSessionTitle,
   checkPreflight,
-  chatStream,
-  editMessageAndRegenerate,
   type AgentRole,
-  type CitationRef,
   type FeatureStartedData,
   type WorkflowStartedData,
   updateProject,
   type WorkflowContentFeature,
 } from '../services/api'
-import type { Project, Session, Message, ContentPart, ToolExecuting, ToolStatusPart, ToolSummaryActivityPart, ToolSummaryPart, FeatureCitationRefPart } from '../types'
+import type { Project, Session, Message, ToolExecuting, FeatureCitationRefPart } from '../types'
 import RenameModal from '../components/common/RenameModal.vue'
 import SourceNamingDialog from '../components/common/SourceNamingDialog.vue'
 import WebCitationTooltip from '../components/common/WebCitationTooltip.vue'
 import Toast from '../components/common/Toast.vue'
 import { t } from '../i18n'
 import { formatMessageTimestamp, formatRelativeTime } from '../utils/format'
+import { requestErrorMessage } from '../utils/requestError'
+import { useChatTurns } from './projectPage/useChatTurns'
 import { useProjectFeatures } from './projectPage/useProjectFeatures'
 import { useProjectSourceFiles } from './projectPage/useProjectSourceFiles'
 import { useProjectWorkflows } from './projectPage/useProjectWorkflows'
@@ -487,6 +484,15 @@ const project = ref<Project | null>(null)
 const sessions = ref<Session[]>([])
 const currentSession = ref<Session | null>(null)
 const messages = ref<Message[]>([])
+
+// Phones, tablets and narrow windows show one panel at a time, chosen with tabs.
+const PANELS = [
+  { id: 'sources', labelKey: 'ui.panelSources' },
+  { id: 'chat', labelKey: 'ui.panelChat' },
+  { id: 'studio', labelKey: 'ui.panelTools' },
+] as const
+const isNarrow = useNarrowScreen()
+const activePanel = ref<(typeof PANELS)[number]['id']>('chat')
 
 const leftPanelCollapsed = ref(false)
 const rightPanelCollapsed = ref(false)
@@ -595,6 +601,11 @@ const {
 })
 
 handleDeletedSourceFile = handleSourceFileDeleted
+
+// A citation or a source was opened: bring the panel it appears in to the front.
+watch([showSourcePreview, highlightBlockIds, previewingFile], ([isOpen, blocks, file], [wasOpen, oldBlocks, oldFile]) => {
+  if (isOpen && (!wasOpen || file !== oldFile || (blocks !== oldBlocks && blocks.length > 0))) activePanel.value = 'sources'
+})
 void sourcePanelRef
 
 
@@ -603,9 +614,42 @@ const messagesOffset = ref(0)
 const hasMoreMessages = ref(false)
 const isLoadingMoreMessages = ref(false)
 const MESSAGES_PAGE_SIZE = 50
-const isStreaming = ref(false)
 
+/** Sources the chat may use: the ready files ticked in the Sources panel. */
+const chatFileIds = computed(() => {
+  const selected = new Set(selectedFileIds.value)
+  return readyFiles.value.filter(file => selected.has(file.id)).map(file => file.id)
+})
 
+/** Nothing ticked in the Sources panel: the chat answers from general knowledge, without citations. */
+const isGeneralChat = computed(() => chatFileIds.value.length === 0)
+const webSearchConfigured = ref(false)
+const agentRole = ref<AgentRole>('default')
+
+const {
+  isStreaming,
+  isThinking,
+  streamingParts,
+  streamingElapsedMs,
+  ask,
+  askAgain,
+  stop: stopStreaming,
+  discard: discardAnswer,
+  loadSession: loadChatSession,
+} = useChatTurns({
+  messages,
+  currentSession,
+  fileIds: () => chatFileIds.value,
+  webSearch: () => webSearchConfigured.value,
+  agentRole: () => agentRole.value,
+  onTools: (tools) => tools.forEach(handleToolExecutingSideEffects),
+  onWorkflowStarted: (data) => void handleWorkflowStarted(data),
+  onFeatureStarted: (data) => void handleFeatureStarted(data),
+  onFinishedElsewhere: (title, failed) => {
+    const chat = displaySessionTitleText(title)
+    showToast(t(failed ? 'ui.answerFailedInChat' : 'ui.answerReadyInChat', { title: chat }), failed ? 'warning' : 'info', 5000)
+  },
+})
 const {
   isExportSelectionMode,
   selectedUserMessageIds,
@@ -723,21 +767,6 @@ const localizedGreeting = computed(() => t(randomGreetingKey.value))
 
 
 const inputMessage = ref('')
-const webSearchConfigured = ref(false)
-const agentRole = ref<AgentRole>('default')
-const isThinking = ref(false)
-let thinkingTimer: ReturnType<typeof setTimeout> | null = null
-const streamingParts = ref<ContentPart[]>([])
-const streamingElapsedMs = ref(0)
-let streamStartedAtMs: number | null = null
-let streamElapsedTimer: ReturnType<typeof setInterval> | null = null
-let currentStreamAbort: (() => void) | null = null
-const pendingStopTempId = ref<string | null>(null)
-const pendingStopSessionId = ref<string | null>(null)
-const pendingEditTempId = ref<string | null>(null)
-const pendingEditSessionId = ref<string | null>(null)
-
-
 const editingMessageId = ref<string | null>(null)
 const editingContent = ref('')
 const chatPanelRef = ref<InstanceType<typeof ChatPanel> | null>(null)
@@ -809,20 +838,12 @@ const {
   showFeatureDetail,
   pollingFeatureIds,
   toolConfigModal,
-  imageGenerationModal,
-  imageFilesForGeneration,
-  videoGenerationModal,
-  videoFilesForGeneration,
   loadFeatures,
   startFeaturePolling,
   stopFeaturePolling,
   openToolConfig,
   closeToolConfig,
   handleToolConfigConfirm,
-  closeImageGenerationModal,
-  handleImageGenerationConfirm,
-  closeVideoGenerationModal,
-  handleVideoGenerationConfirm,
   closeFeatureDetail,
   renameFeatureTitle,
   handleFeatureDetailRename,
@@ -838,7 +859,6 @@ const {
   handleDeepResearchStarted,
 } = useProjectFeatures({
   projectId,
-  files,
   readyFiles,
   hasReadyFiles,
   rightPanelWidth,
@@ -1053,16 +1073,6 @@ let highlightTimer: ReturnType<typeof setTimeout> | null = null
 
 
 const transitionName = ref('slide-left')
-const COMPACTING_CHAT_HISTORY_KEY = 'ui.compactingChatHistory'
-
-function toToolStatusPart(tool: ToolExecuting): ToolStatusPart {
-  return {
-    type: 'tool_status',
-    display: tool.display,
-    display_key: tool.display_key || tool.displayKey,
-    display_params: tool.display_params || tool.displayParams,
-  }
-}
 
 function highlightGeneratedTask(type: 'feature' | 'workflow', id: string) {
   if (highlightTimer) {
@@ -1121,101 +1131,6 @@ function handleToolExecutingSideEffects(tool: ToolExecuting) {
       }
     }, 500)
   }
-}
-
-function isCompactingToolStatus(part: ContentPart): boolean {
-  if (part.type !== 'tool_status') return false
-  const displayKey = part.display_key || part.displayKey
-  return displayKey === COMPACTING_CHAT_HISTORY_KEY || part.display === t(COMPACTING_CHAT_HISTORY_KEY)
-}
-
-function appendTextPart(content: string) {
-  const lastPart = streamingParts.value[streamingParts.value.length - 1]
-  if (lastPart && lastPart.type === 'text') {
-    lastPart.content += content
-  } else {
-    streamingParts.value.push({ type: 'text', content })
-  }
-}
-
-function appendReasoningPart(content: string) {
-  const lastPart = streamingParts.value[streamingParts.value.length - 1]
-  if (lastPart && lastPart.type === 'reasoning') {
-    lastPart.content += content
-  } else {
-    streamingParts.value.push({ type: 'reasoning', content })
-  }
-}
-
-function appendReasoningCitationMarker(citation: CitationRef) {
-  appendReasoningPart(`{{CITE:${citation.display_num}}}`)
-}
-
-function appendToolExecutingParts(tools: ToolExecuting[]) {
-  for (const tool of tools) {
-    streamingParts.value.push(toToolStatusPart(tool))
-    handleToolExecutingSideEffects(tool)
-  }
-}
-
-function startStreamingTurn() {
-  streamStartedAtMs = Date.now()
-  streamingElapsedMs.value = 1
-  if (streamElapsedTimer) {
-    clearInterval(streamElapsedTimer)
-  }
-  streamElapsedTimer = setInterval(() => {
-    streamingElapsedMs.value = finishStreamingTurnElapsedMs()
-  }, 1000)
-}
-
-function finishStreamingTurnElapsedMs(): number {
-  if (!streamStartedAtMs) return 0
-  return Math.max(0, Date.now() - streamStartedAtMs)
-}
-
-function clearStreamingTurn() {
-  streamStartedAtMs = null
-  streamingElapsedMs.value = 0
-  if (streamElapsedTimer) {
-    clearInterval(streamElapsedTimer)
-    streamElapsedTimer = null
-  }
-}
-
-function summarizeCompletedToolActivity(parts: ContentPart[], elapsedMs: number): ContentPart[] {
-  const activityParts: ToolSummaryActivityPart[] = []
-  const summarizedParts: ContentPart[] = []
-  let summaryIndex = -1
-
-  for (const part of parts) {
-    if (part.type === 'tool_status' || part.type === 'reasoning') {
-      activityParts.push(part)
-      if (summaryIndex === -1) {
-        summaryIndex = summarizedParts.length
-        summarizedParts.push({
-          type: 'tool_summary',
-          elapsed_ms: elapsedMs,
-          activities: [],
-        } satisfies ToolSummaryPart)
-      }
-      continue
-    }
-
-    summarizedParts.push(part)
-  }
-
-  if (summaryIndex === -1 || activityParts.length === 0) {
-    return [...parts]
-  }
-
-  summarizedParts[summaryIndex] = {
-    type: 'tool_summary',
-    elapsed_ms: elapsedMs,
-    activities: activityParts,
-  }
-
-  return summarizedParts
 }
 
 const TOOLBOX_TAB_ORDER: ToolboxMode[] = ['tools', 'analysis', 'oneclick']
@@ -1327,7 +1242,6 @@ onUnmounted(() => {
   stopFeaturePolling()
   stopWorkflowPolling()
   stopWorkflowElapsedTimer()
-  clearStreamingTurn()
   if (highlightTimer) {
     clearTimeout(highlightTimer)
     highlightTimer = null
@@ -1505,6 +1419,7 @@ async function loadProject() {
     project.value = data
   } catch (error) {
     console.error('Failed to load project:', error)
+    showToast(requestErrorMessage(error, t('ui.projectLoadFailed')), 'error', 5000)
   }
 }
 
@@ -1523,27 +1438,24 @@ async function loadOrCreateSession() {
     const response = await getSessions(projectId)
     sessions.value = response.sessions
 
-    if (response.sessions.length > 0 && response.sessions[0]) {
-      const session = await getSession(response.sessions[0].id, MESSAGES_PAGE_SIZE, 0)
-      currentSession.value = session
-      messages.value = session.messages || []
-
-
-      totalMessages.value = session.total_messages || 0
-      messagesOffset.value = session.raw_fetched ?? session.messages?.length ?? 0
-      hasMoreMessages.value = messagesOffset.value < totalMessages.value
+    if (response.sessions[0]) {
+      showSession(await loadChatSession(response.sessions[0].id, MESSAGES_PAGE_SIZE))
     } else {
-      const newSession = await createSession(projectId)
-      currentSession.value = newSession
-      messages.value = []
-
-      totalMessages.value = 0
-      messagesOffset.value = 0
-      hasMoreMessages.value = false
+      showSession(await createSession(projectId))
     }
   } catch (error) {
     console.error('Failed to load session:', error)
+    showToast(requestErrorMessage(error, t('ui.chatLoadFailed')), 'error', 5000)
   }
+}
+
+/** Make a chat the open one, with the messages that came with it. */
+function showSession(session: Session & { total_messages?: number; raw_fetched?: number }) {
+  currentSession.value = session
+  messages.value = session.messages || []
+  totalMessages.value = session.total_messages || 0
+  messagesOffset.value = session.raw_fetched ?? session.messages?.length ?? 0
+  hasMoreMessages.value = messagesOffset.value < totalMessages.value
 }
 
 
@@ -1617,22 +1529,6 @@ function handleSendEnter() {
   sendMessage()
 }
 
-function applySessionMessageToTemp(tempId: string, serverMessage: Message) {
-  const idx = messages.value.findIndex(m => m.id === tempId)
-  if (idx === -1) return
-  messages.value[idx] = {
-    ...messages.value[idx],
-    ...serverMessage,
-    id: serverMessage.id || tempId,
-    pending_id_sync: false,
-  }
-}
-
-function isTempMessageId(id?: string) {
-  return !!id && /^\d+$/.test(id)
-}
-
-
 function isPreCompactMessage(index: number): boolean {
   const dividerIndex = messages.value.findIndex(m => m.role === 'compact_divider')
   if (dividerIndex === -1) return false
@@ -1640,373 +1536,20 @@ function isPreCompactMessage(index: number): boolean {
 }
 
 
-async function syncAllPendingMessageIds() {
-  if (!currentSession.value) {
-    return
-  }
-
-
-  const pendingUsers = messages.value.filter(m => m.role === 'user' && (isTempMessageId(m.id) || m.pending_id_sync))
-
-  if (pendingUsers.length === 0) {
-    return
-  }
-
-  try {
-    const session = await getSession(currentSession.value.id, 20, 0, true)
-    const remoteMessages = session.messages || []
-
-
-    const localUsers = messages.value.filter(m => m.role === 'user')
-    const remoteUsers = remoteMessages.filter(m => m.role === 'user' && !isTempMessageId(m.id))
-
-
-    for (const local of pendingUsers) {
-      const positionIndex = localUsers.findIndex(m => m.id === local.id)
-      if (positionIndex >= 0 && positionIndex < remoteUsers.length) {
-        const remote = remoteUsers[positionIndex]
-        if (remote) {
-          local.id = remote.id
-          local.pending_id_sync = false
-        }
-      } else {
-        console.warn(`⚠️ [sync] position mismatch, local position: ${positionIndex}, remote count: ${remoteUsers.length}`)
-      }
-    }
-
-  } catch (error) {
-    console.error('Failed to sync message ids:', error)
-  }
-}
-
-async function syncPendingStopMessageIds() {
-  await syncAllPendingMessageIds()
-  pendingStopTempId.value = null
-  pendingStopSessionId.value = null
-}
-
-async function syncEditMessageIds() {
-  await syncAllPendingMessageIds()
-  pendingEditTempId.value = null
-  pendingEditSessionId.value = null
-}
-
-function stopStreaming() {
-  if (!isStreaming.value) {
-    return
-  }
-
-  if (currentStreamAbort) {
-    currentStreamAbort()
-    currentStreamAbort = null
-  }
-
-  if (thinkingTimer) {
-    clearTimeout(thinkingTimer)
-    thinkingTimer = null
-  }
-
-  isThinking.value = false
-  clearStreamingTurn()
-
-  if (currentSession.value) {
-    const hasStreamedParts = streamingParts.value.length > 0
-    const tempId = Date.now().toString()
-    messages.value.push({
-      id: tempId,
-      session_id: currentSession.value.id,
-      role: 'assistant',
-      // Cancelled before any output arrived: leave a visible marker instead of an
-      // unanswered user message. This marker is local-only, so it needs no id sync.
-      content_parts: hasStreamedParts
-        ? [...streamingParts.value]
-        : [{ type: 'text', content: t('ui.generationStopped') }],
-      created_at: new Date().toISOString(),
-      agent_role: messageRoleForTurn(),
-      pending_id_sync: hasStreamedParts
-    })
-    if (hasStreamedParts) {
-      pendingStopTempId.value = tempId
-      pendingStopSessionId.value = currentSession.value.id
-    }
-  }
-
-  streamingParts.value = []
-  isStreaming.value = false
-
-  syncPendingStopMessageIds()
-}
-
-/** Sources the chat may use: the ready files ticked in the Sources panel. */
-const chatFileIds = computed(() => {
-  const selected = new Set(selectedFileIds.value)
-  return readyFiles.value.filter(file => selected.has(file.id)).map(file => file.id)
-})
-
-/** Nothing ticked in the Sources panel: the chat answers from general knowledge, without citations. */
-const isGeneralChat = computed(() => chatFileIds.value.length === 0)
-/** Captured when a turn starts, so changing the selection mid-answer does not relabel it. */
-const currentTurnGeneral = ref(false)
-
-function messageRoleForTurn(role?: string): Message['agent_role'] {
-  if (currentTurnGeneral.value) return 'general'
-  return (role as Message['agent_role']) || agentRole.value
-}
-
 async function sendMessage() {
-  if (!inputMessage.value.trim() || !currentSession.value || isStreaming.value) return
-  currentTurnGeneral.value = isGeneralChat.value
+  const question = inputMessage.value.trim()
+  if (!question || !currentSession.value || isStreaming.value) return
+  const needsTitle = shouldGenerateTitleForCurrentTurn()
 
-  const sessionIdForTurn = currentSession.value.id
-  const shouldGenerateTitleAfterSend = shouldGenerateTitleForCurrentTurn()
-  const userMessage = inputMessage.value.trim()
   inputMessage.value = ''
   resetTextareaHeight()
-
-
   isUserScrolling.value = false
   showScrollToBottom.value = false
 
-
-  messages.value.push({
-    id: Date.now().toString(),
-    session_id: sessionIdForTurn,
-    role: 'user',
-    content: userMessage,
-    created_at: new Date().toISOString(),
-    pending_id_sync: true
-  })
-
-  isStreaming.value = true
-  isThinking.value = false
-  streamingParts.value = []
-  startStreamingTurn()
-
-
-  const startThinkingTimer = () => {
-    if (thinkingTimer) clearTimeout(thinkingTimer)
-    thinkingTimer = setTimeout(() => {
-      isThinking.value = true
-    }, 2000)
+  if (needsTitle) {
+    void generateTitleForSession(currentSession.value.id, question, getSelectedSessionTitleFileNames())
   }
-
-
-  const resetThinkingTimer = () => {
-    isThinking.value = false
-    startThinkingTimer()
-  }
-
-
-  const clearThinkingTimer = () => {
-    if (thinkingTimer) {
-      clearTimeout(thinkingTimer)
-      thinkingTimer = null
-    }
-    isThinking.value = false
-  }
-
-
-  startThinkingTimer()
-
-  const fileIds = chatFileIds.value.length > 0 ? chatFileIds.value : undefined
-  const titleFileNames = getSelectedSessionTitleFileNames()
-
-  if (shouldGenerateTitleAfterSend) {
-    void generateTitleForSession(sessionIdForTurn, userMessage, titleFileNames)
-  }
-
-  currentStreamAbort = chatStream(
-    sessionIdForTurn,
-    userMessage,
-    fileIds,
-    {
-      onContent: (content: string) => {
-
-        resetThinkingTimer()
-        appendTextPart(content)
-      },
-      onCitationRef: (citation: CitationRef) => {
-
-        if (citation.type === 'web') {
-
-          streamingParts.value.push({
-            type: 'citation_ref',
-            citation_type: 'web',
-            display_num: citation.display_num,
-            title: citation.title,
-            url: citation.url,
-            snippet: citation.snippet,
-            source: citation.source,
-            published_date: citation.published_date,
-            favicon: citation.favicon || ''
-          } as any)
-        } else if (citation.type === 'image') {
-
-          streamingParts.value.push({
-            type: 'citation_ref',
-            citation_type: 'image',
-            display_num: citation.display_num,
-            file_name: citation.file_name,
-            file_id: citation.file_id,
-
-            image_name: citation.image_name,
-            image_index: citation.image_index,
-            page: citation.page
-          } as any)
-        } else if (citation.type === 'audio') {
-
-          streamingParts.value.push({
-            type: 'citation_ref',
-            display_num: citation.display_num,
-            file_name: citation.file_name,
-            segment_id: citation.segment_id,
-            summary: citation.summary
-          } as any)
-        } else {
-
-          streamingParts.value.push({
-            type: 'citation_ref',
-            display_num: citation.display_num,
-            file_name: citation.file_name,
-            segment_id: citation.segment_id,
-            summary: citation.summary
-          } as any)
-        }
-      },
-      onReasoning: (content: string) => {
-        appendReasoningPart(content)
-      },
-      onReasoningCitationRef: (citation) => {
-        appendReasoningCitationMarker(citation)
-      },
-      onToolExecuting: (tools: ToolExecuting[]) => {
-        appendToolExecutingParts(tools)
-      },
-      onWorkflowStarted: handleWorkflowStarted,
-      onFeatureStarted: handleFeatureStarted,
-      onCompacting: () => {
-        streamingParts.value.push({
-          type: 'tool_status',
-          display: t(COMPACTING_CHAT_HISTORY_KEY),
-          display_key: COMPACTING_CHAT_HISTORY_KEY,
-        })
-      },
-      onCompactDone: () => {
-
-        streamingParts.value = streamingParts.value.filter(
-          p => !isCompactingToolStatus(p)
-        )
-        streamingParts.value.push({
-          type: 'text',
-          content: `\n\n${t('ui.compactDivider')}\n\n`
-        })
-      },
-      onCompactFailed: (message: string) => {
-        streamingParts.value = streamingParts.value.filter(
-          p => !isCompactingToolStatus(p)
-        )
-        console.warn('Compact failed:', message)
-      },
-      onDone: (doneData) => {
-
-        clearThinkingTimer()
-        const contentParts = summarizeCompletedToolActivity(
-          streamingParts.value,
-          finishStreamingTurnElapsedMs()
-        )
-        messages.value.push({
-          id: Date.now().toString(),
-          session_id: currentSession.value!.id,
-          role: 'assistant',
-          content_parts: contentParts,
-          created_at: new Date().toISOString(),
-          agent_role: messageRoleForTurn(doneData.agentRole),
-          pending_id_sync: true
-        })
-        streamingParts.value = []
-        isStreaming.value = false
-        currentStreamAbort = null
-        clearStreamingTurn()
-
-
-        if (doneData.sessionUpdated?.title) {
-          updateSessionTitleState(sessionIdForTurn, doneData.sessionUpdated.title)
-        }
-
-      },
-      onError: (error: string, hasPartial?: boolean) => {
-
-        clearThinkingTimer()
-        console.error('Stream error:', error)
-
-
-        if (!hasPartial) {
-          streamingParts.value = []
-        }
-
-
-        messages.value.push({
-          id: Date.now().toString(),
-          session_id: currentSession.value!.id,
-          role: 'assistant',
-          content_parts: hasPartial ? [...streamingParts.value] : undefined,
-          content: hasPartial ? undefined : `Generation failed: ${error}`,
-          _error: error,
-          has_partial: hasPartial,
-          created_at: new Date().toISOString()
-        })
-
-        streamingParts.value = []
-        isStreaming.value = false
-        currentStreamAbort = null
-        clearStreamingTurn()
-
-
-        syncAllPendingMessageIds()
-      },
-      onMessageIds: (userMessageId: string, assistantMessageId: string) => {
-
-        for (let i = messages.value.length - 1; i >= 0; i--) {
-          const msg = messages.value[i]
-          if (msg && msg.role === 'user' && msg.session_id === currentSession.value?.id) {
-
-            if (msg.id && /^\d+$/.test(msg.id)) {
-              msg.id = userMessageId
-              msg.pending_id_sync = false
-              break
-            }
-          }
-        }
-
-
-        for (let i = messages.value.length - 1; i >= 0; i--) {
-          const msg = messages.value[i]
-          if (msg && msg.role === 'assistant' && msg.session_id === currentSession.value?.id) {
-
-            if (msg.id && /^\d+$/.test(msg.id)) {
-              msg.id = assistantMessageId
-              msg.pending_id_sync = false
-              break
-            }
-          }
-        }
-
-        if (pendingStopTempId.value && isTempMessageId(pendingStopTempId.value)) {
-          applySessionMessageToTemp(pendingStopTempId.value, {
-            id: assistantMessageId,
-            session_id: currentSession.value!.id,
-            role: 'assistant',
-            created_at: new Date().toISOString()
-          })
-          pendingStopTempId.value = null
-          pendingStopSessionId.value = null
-        }
-      }
-    },
-    webSearchConfigured.value,
-    agentRole.value,
-    currentTurnGeneral.value
-  )
+  ask(question)
 }
 
 
@@ -2071,6 +1614,7 @@ function handleAskInChat({ topic, context }: { topic: string; context: string })
   inputMessage.value = context && context !== topic
     ? t('ui.mindMapAskPromptWithContext', { topic, context })
     : t('ui.mindMapAskPrompt', { topic })
+  activePanel.value = 'chat'
   void sendMessage()
 }
 
@@ -2116,11 +1660,6 @@ async function copyUserMessage(msg: Message) {
 function startEditMessage(msg: Message) {
   if (isStreaming.value) return
 
-  if (isTempMessageId(msg.id) || msg.pending_id_sync) {
-    showToast(t('ui.networkSyncingTryLater'), 'warning')
-    return
-  }
-
   editingMessageId.value = msg.id
   editingContent.value = msg.content || ''
   nextTick(() => {
@@ -2154,222 +1693,12 @@ function cancelEditMessage() {
   editingContent.value = ''
 }
 
-async function submitEditMessage(msg: Message) {
-  if (!editingContent.value.trim() || isStreaming.value || !currentSession.value) return
-  currentTurnGeneral.value = isGeneralChat.value
-
-  const newContent = editingContent.value.trim()
-  const messageIndex = messages.value.findIndex(m => m.id === msg.id)
-  if (messageIndex === -1) return
-
-  const targetMessage = messages.value[messageIndex]
-  if (!targetMessage) return
-
-  targetMessage.content = newContent
-  targetMessage.content_parts = undefined
-
-  streamingParts.value = []
-  isThinking.value = false
-
-  messages.value = messages.value.slice(0, messageIndex + 1)
-
-  editingMessageId.value = null
-  editingContent.value = ''
-
-  isStreaming.value = true
-
-  const startLocalThinkingTimer = () => {
-    if (thinkingTimer) clearTimeout(thinkingTimer)
-    thinkingTimer = setTimeout(() => {
-      isThinking.value = true
-    }, 2000)
-  }
-
-  const clearLocalThinkingTimer = () => {
-    if (thinkingTimer) {
-      clearTimeout(thinkingTimer)
-      thinkingTimer = null
-    }
-    isThinking.value = false
-  }
-
-  startLocalThinkingTimer()
-
+function submitEditMessage(msg: Message) {
+  const content = editingContent.value.trim()
+  if (!content || isStreaming.value) return
+  cancelEditMessage()
+  askAgain(msg, content)
   scrollToBottom()
-
-  if (isTempMessageId(targetMessage.id) || targetMessage.pending_id_sync) {
-    showToast(t('ui.messageSyncingRefreshAndRetry'), 'error')
-    isStreaming.value = false
-    isThinking.value = false
-    editingMessageId.value = msg.id
-    editingContent.value = newContent
-    return
-  }
-
-  startStreamingTurn()
-
-  currentStreamAbort = editMessageAndRegenerate(
-    currentSession.value.id,
-    targetMessage.id,
-    newContent,
-    chatFileIds.value.length > 0 ? chatFileIds.value : undefined,
-    {
-      onContent: (content: string) => {
-        clearLocalThinkingTimer()
-        startLocalThinkingTimer()
-        appendTextPart(content)
-      },
-      onCitationRef: (citation) => {
-        if (citation.type === 'web') {
-          streamingParts.value.push({
-            type: 'citation_ref',
-            citation_type: 'web',
-            display_num: citation.display_num,
-            title: citation.title,
-            url: citation.url,
-            snippet: citation.snippet,
-            source: citation.source,
-            published_date: citation.published_date,
-            favicon: citation.favicon
-          } as any)
-        } else if (citation.type === 'image') {
-          streamingParts.value.push({
-            type: 'citation_ref',
-            citation_type: 'image',
-            display_num: citation.display_num,
-            file_id: citation.file_id,
-            file_name: citation.file_name,
-            image_name: citation.image_name,
-            image_index: citation.image_index,
-            page: citation.page
-          } as any)
-        } else if (citation.type === 'audio') {
-          streamingParts.value.push({
-            type: 'citation_ref',
-            display_num: citation.display_num,
-            file_name: citation.file_name,
-            segment_id: citation.segment_id,
-            summary: citation.summary
-          } as any)
-        } else {
-          streamingParts.value.push({
-            type: 'citation_ref',
-            display_num: citation.display_num,
-            file_name: citation.file_name,
-            segment_id: citation.segment_id,
-            summary: citation.summary
-          } as any)
-        }
-      },
-      onReasoning: (content: string) => {
-        appendReasoningPart(content)
-      },
-      onReasoningCitationRef: (citation) => {
-        appendReasoningCitationMarker(citation)
-      },
-      onToolExecuting: (tools) => {
-        appendToolExecutingParts(tools)
-      },
-      onWorkflowStarted: handleWorkflowStarted,
-      onFeatureStarted: handleFeatureStarted,
-      onDone: (doneData) => {
-        clearLocalThinkingTimer()
-        const tempId = Date.now().toString()
-        const contentParts = summarizeCompletedToolActivity(
-          streamingParts.value,
-          finishStreamingTurnElapsedMs()
-        )
-        messages.value.push({
-          id: tempId,
-          session_id: currentSession.value!.id,
-          role: 'assistant',
-          content_parts: contentParts,
-          created_at: new Date().toISOString(),
-          agent_role: messageRoleForTurn(doneData.agentRole),
-          pending_id_sync: true
-        })
-        pendingEditTempId.value = tempId
-        pendingEditSessionId.value = currentSession.value!.id
-        streamingParts.value = []
-        isStreaming.value = false
-        isThinking.value = false
-        currentStreamAbort = null
-        clearStreamingTurn()
-
-        const lastUser = messages.value.slice().reverse().find(m => m.role === 'user')
-        if (lastUser && isTempMessageId(lastUser.id)) {
-          syncEditMessageIds()
-        }
-      },
-      onError: (error: string, hasPartial?: boolean) => {
-        clearLocalThinkingTimer()
-        console.error('Editing the message failed:', error)
-
-        if (!hasPartial) {
-          streamingParts.value = []
-        }
-
-        isStreaming.value = false
-        isThinking.value = false
-
-        const tempId = Date.now().toString()
-        messages.value.push({
-          id: tempId,
-          session_id: currentSession.value!.id,
-          role: 'assistant',
-          content_parts: hasPartial ? [...streamingParts.value] : undefined,
-          content: hasPartial ? undefined : `Generation failed: ${error}`,
-          _error: error,
-          has_partial: hasPartial,
-          created_at: new Date().toISOString()
-        })
-        pendingEditTempId.value = tempId
-        pendingEditSessionId.value = currentSession.value!.id
-
-        streamingParts.value = []
-        currentStreamAbort = null
-        clearStreamingTurn()
-
-        const lastUser = messages.value.slice().reverse().find(m => m.role === 'user')
-        if (lastUser && isTempMessageId(lastUser.id)) {
-          syncEditMessageIds()
-        }
-
-        syncAllPendingMessageIds()
-      },
-      onMessageIds: (userMessageId: string, assistantMessageId: string) => {
-        if (targetMessage) {
-          targetMessage.id = userMessageId
-          targetMessage.pending_id_sync = false
-        }
-
-        for (let i = messages.value.length - 1; i >= 0; i--) {
-          const msg = messages.value[i]
-          if (msg && msg.role === 'assistant' && msg.session_id === currentSession.value?.id) {
-            if (msg.id && /^\d+$/.test(msg.id)) {
-              msg.id = assistantMessageId
-              msg.pending_id_sync = false
-              break
-            }
-          }
-        }
-
-        if (pendingEditTempId.value && isTempMessageId(pendingEditTempId.value)) {
-          applySessionMessageToTemp(pendingEditTempId.value, {
-            id: assistantMessageId,
-            session_id: currentSession.value!.id,
-            role: 'assistant',
-            created_at: new Date().toISOString()
-          })
-          pendingEditTempId.value = null
-          pendingEditSessionId.value = null
-        }
-      }
-    },
-    webSearchConfigured.value,
-    agentRole.value,
-    currentTurnGeneral.value
-  )
 }
 
 function isLastAssistantMessage(index: number): boolean {
@@ -2393,191 +1722,13 @@ function shouldShowMessageActions(index: number): boolean {
   return false
 }
 
-async function regenerateMessage(assistantIndex: number) {
-  if (isStreaming.value || !currentSession.value) return
-  currentTurnGeneral.value = isGeneralChat.value
-
-  let userMessage: Message | null = null
-  let userIndex = -1
-  for (let i = assistantIndex - 1; i >= 0; i--) {
-    if (messages.value[i]?.role === 'user') {
-      userMessage = messages.value[i]!
-      userIndex = i
-      break
-    }
-  }
-
-  if (!userMessage || userIndex < 0) {
-    console.error('Matching user message not found')
-    return
-  }
-
-  if (isTempMessageId(userMessage.id) || userMessage.pending_id_sync) {
-    showToast(t('ui.messageSyncingRefreshAndRetry'), 'error')
-    return
-  }
-
-  streamingParts.value = []
-  isThinking.value = false
-
-  messages.value = messages.value.slice(0, userIndex + 1)
-
-  isStreaming.value = true
-
-  const startLocalThinkingTimer = () => {
-    if (thinkingTimer) clearTimeout(thinkingTimer)
-    thinkingTimer = setTimeout(() => {
-      isThinking.value = true
-    }, 2000)
-  }
-
-  const clearLocalThinkingTimer = () => {
-    if (thinkingTimer) {
-      clearTimeout(thinkingTimer)
-      thinkingTimer = null
-    }
-    isThinking.value = false
-  }
-
-  startLocalThinkingTimer()
-
+function regenerateMessage(assistantIndex: number) {
+  const question = messages.value.slice(0, assistantIndex).reverse().find(message => message.role === 'user')
+  if (!question || isStreaming.value) return
+  askAgain(question, question.content || '')
   scrollToBottom()
-
-  startStreamingTurn()
-
-  currentStreamAbort = editMessageAndRegenerate(
-    currentSession.value.id,
-    userMessage.id,
-    userMessage.content || '',
-    chatFileIds.value.length > 0 ? chatFileIds.value : undefined,
-    {
-      onContent: (content: string) => {
-        clearLocalThinkingTimer()
-        startLocalThinkingTimer()
-        appendTextPart(content)
-      },
-      onCitationRef: (citation) => {
-        if (citation.type === 'web') {
-          streamingParts.value.push({
-            type: 'citation_ref',
-            citation_type: 'web',
-            display_num: citation.display_num,
-            title: citation.title,
-            url: citation.url,
-            snippet: citation.snippet,
-            source: citation.source,
-            published_date: citation.published_date,
-            favicon: citation.favicon
-          } as any)
-        } else if (citation.type === 'image') {
-          streamingParts.value.push({
-            type: 'citation_ref',
-            citation_type: 'image',
-            display_num: citation.display_num,
-            file_id: citation.file_id,
-            file_name: citation.file_name
-          } as any)
-        } else if (citation.type === 'audio') {
-          streamingParts.value.push({
-            type: 'citation_ref',
-            display_num: citation.display_num,
-            file_name: citation.file_name,
-            segment_id: citation.segment_id,
-            summary: citation.summary
-          } as any)
-        } else {
-          streamingParts.value.push({
-            type: 'citation_ref',
-            display_num: citation.display_num,
-            file_name: citation.file_name,
-            segment_id: citation.segment_id,
-            summary: citation.summary
-          } as any)
-        }
-      },
-      onReasoning: (content: string) => {
-        appendReasoningPart(content)
-      },
-      onReasoningCitationRef: (citation) => {
-        appendReasoningCitationMarker(citation)
-      },
-      onToolExecuting: (tools) => {
-        appendToolExecutingParts(tools)
-      },
-      onWorkflowStarted: handleWorkflowStarted,
-      onFeatureStarted: handleFeatureStarted,
-      onDone: (doneData) => {
-        clearLocalThinkingTimer()
-        const contentParts = summarizeCompletedToolActivity(
-          streamingParts.value,
-          finishStreamingTurnElapsedMs()
-        )
-        messages.value.push({
-          id: Date.now().toString(),
-          session_id: currentSession.value!.id,
-          role: 'assistant',
-          content_parts: contentParts,
-          created_at: new Date().toISOString(),
-          agent_role: messageRoleForTurn(doneData.agentRole),
-          pending_id_sync: true
-        })
-        streamingParts.value = []
-        isStreaming.value = false
-        isThinking.value = false
-        currentStreamAbort = null
-        clearStreamingTurn()
-      },
-      onError: (error: string, hasPartial?: boolean) => {
-        clearLocalThinkingTimer()
-        console.error('Regeneration failed:', error)
-
-        if (!hasPartial) {
-          streamingParts.value = []
-        }
-
-        isStreaming.value = false
-        isThinking.value = false
-
-        messages.value.push({
-          id: Date.now().toString(),
-          session_id: currentSession.value!.id,
-          role: 'assistant',
-          content_parts: hasPartial ? [...streamingParts.value] : undefined,
-          content: hasPartial ? undefined : `Generation failed: ${error}`,
-          _error: error,
-          has_partial: hasPartial,
-          created_at: new Date().toISOString()
-        })
-
-        streamingParts.value = []
-        currentStreamAbort = null
-        clearStreamingTurn()
-
-        syncAllPendingMessageIds()
-      },
-      onMessageIds: (userMessageId: string, assistantMessageId: string) => {
-        if (userMessage) {
-          userMessage.id = userMessageId
-          userMessage.pending_id_sync = false
-        }
-
-        for (let i = messages.value.length - 1; i >= 0; i--) {
-          const msg = messages.value[i]
-          if (msg && msg.role === 'assistant' && msg.session_id === currentSession.value?.id) {
-            if (msg.id && /^\d+$/.test(msg.id)) {
-              msg.id = assistantMessageId
-              msg.pending_id_sync = false
-              break
-            }
-          }
-        }
-      }
-    },
-    webSearchConfigured.value,
-    agentRole.value,
-    currentTurnGeneral.value
-  )
 }
+
 
 function goBack() {
   router.push('/')
@@ -2640,6 +1791,7 @@ async function handleTitleBlur() {
     project.value = { ...project.value, ...updated }
   } catch (error) {
     console.error('Failed to rename project:', error)
+    showToast(requestErrorMessage(error, t('ui.renameFailed')), 'error', 5000)
   }
 
   isEditingTitle.value = false
@@ -2687,20 +1839,12 @@ async function handleRenameConfirm(rawName: string) {
 
 
 async function handleCreateNewSession() {
-  if (isStreaming.value) return
-
   try {
-    const result = await createSession(projectId)
-    currentSession.value = result
-    messages.value = []
-    streamingParts.value = []
-    totalMessages.value = 0
-    messagesOffset.value = 0
-    hasMoreMessages.value = false
-    const response = await getSessions(projectId)
-    sessions.value = response.sessions
+    showSession(await createSession(projectId))
+    sessions.value = (await getSessions(projectId)).sessions
   } catch (error) {
     console.error('Failed to create new session:', error)
+    showToast(requestErrorMessage(error, t('ui.operationFailed')), 'error', 5000)
   }
 }
 
@@ -2714,17 +1858,12 @@ async function handleSwitchSession(sessionId: string) {
   selectedUserMessageIds.value = []
 
   try {
-    const session = await getSession(sessionId, MESSAGES_PAGE_SIZE, 0)
-    currentSession.value = session
-    messages.value = session.messages || []
-    totalMessages.value = session.total_messages || 0
-    messagesOffset.value = session.raw_fetched ?? session.messages?.length ?? 0
-    hasMoreMessages.value = messagesOffset.value < totalMessages.value
-    streamingParts.value = []
+    showSession(await loadChatSession(sessionId, MESSAGES_PAGE_SIZE))
     showSessionHistory.value = false
     nextTick(() => forceScrollToBottom())
   } catch (error) {
     console.error('Failed to switch session:', error)
+    showToast(requestErrorMessage(error, t('ui.chatLoadFailed')), 'error', 5000)
   }
 }
 
@@ -2740,6 +1879,7 @@ async function handleDeleteSession(sessionId: string, title: string) {
   if (!confirmed) return
 
   try {
+    discardAnswer(sessionId)
     await deleteSession(sessionId)
     sessions.value = sessions.value.filter(s => s.id !== sessionId)
 
@@ -2752,6 +1892,7 @@ async function handleDeleteSession(sessionId: string, title: string) {
     }
   } catch (error) {
     console.error('Failed to delete session:', error)
+    showToast(requestErrorMessage(error, t('ui.operationFailed')), 'error', 5000)
   }
 }
 
@@ -2787,6 +1928,7 @@ async function saveSessionTitle() {
     }
   } catch (error) {
     console.error('Failed to update session title:', error)
+    showToast(requestErrorMessage(error, t('ui.renameFailed')), 'error', 5000)
   } finally {
     isEditingSessionTitle.value = false
   }
@@ -2870,7 +2012,7 @@ defineExpose({ titleInputRef })
 <style scoped>
 .project-page {
   height: 100vh;
-  max-height: 100vh;
+  height: 100dvh; /* without the address bar of phone browsers */
   display: flex;
   flex-direction: column;
   background: var(--bg-page);
@@ -2898,6 +2040,7 @@ defineExpose({ titleInputRef })
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
 
 .back-btn {
@@ -2918,6 +2061,7 @@ defineExpose({ titleInputRef })
 .project-title-wrapper {
   display: flex;
   align-items: center;
+  min-width: 0;
 }
 
 .project-title {
@@ -2975,6 +2119,61 @@ defineExpose({ titleInputRef })
   gap: 0;
 }
 
+
+.panel-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 4px;
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-full);
+}
+
+.panel-tab {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.panel-tab[aria-selected='true'] {
+  background: var(--bg-white);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.narrow .project-main {
+  padding: 0 8px;
+}
+
+.narrow .project-title {
+  margin-left: 0;
+}
+
+.narrow :deep(.sources-panel),
+.narrow :deep(.chat-panel),
+.narrow :deep(.studio-panel) {
+  display: none;
+  flex: 1 1 auto;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+}
+
+.narrow.shows-sources :deep(.sources-panel),
+.narrow.shows-chat :deep(.chat-panel),
+.narrow.shows-studio :deep(.studio-panel) {
+  display: flex;
+}
+
+.narrow .project-footer {
+  padding: 4px 2px 6px;
+  font-size: 11px;
+}
 
 .project-footer {
   text-align: center;
@@ -3102,7 +2301,7 @@ defineExpose({ titleInputRef })
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   border-radius: 8px;
   font-size: 10px;
@@ -3150,7 +2349,7 @@ defineExpose({ titleInputRef })
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 10px;
-  background: var(--text-primary);
+  background: var(--bg-inverse);
   color: white;
   font-size: 12px;
   border-radius: 6px;

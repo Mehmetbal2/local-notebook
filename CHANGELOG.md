@@ -4,6 +4,32 @@ Bu projedeki önemli değişiklikler bu dosyada tutulur. Sürüm numaraları [An
 
 ## [Yayımlanmadı]
 
+### Yeni
+- **Koyu görünüm.** Hesap menüsünden Açık, Koyu ya da Sistem seçilir; varsayılan açık görünümdür.
+- **Telefon ve tablet düzeni.** Dar ekranda Kaynaklar, Sohbet ve Araçlar ayrı sekmelerde açılır; Ayarlar ve ana sayfa da ekrana uyar.
+- **Kelimeyle arama.** Sohbet, araçlar ve raporlar kaynaklarda artık hem anlamca hem kelimeyle arar; özel adlar, terimler ve sayılar kaçmaz. Gömme servisi kapalıyken kelime aramasıyla devam edilir.
+- **Bağlam penceresi.** Modelin okuyabildiği uzunluk Ayarlar'dan yazılabilir ya da servisin yanıtından öğrenilir; sığmayan istek kısaltılıp yeniden gönderilir.
+- **Modelleri listele** düğmesi, servisteki model adlarını Ayarlar'da gösterir.
+- Hata veren ya da yanıtsız kalan sorularda **Yeniden dene** düğmesi.
+- Yanıt yazılırken başka sohbete ya da sayfaya geçilebilir; yanıt arka planda sürer.
+- Bir projede kaynak sınırı 30'dan 100'e çıktı.
+
+### Düzeltmeler
+- Uzun sohbetlerde ve çok kaynaklı sorularda "istek çok uzun" hatasıyla yanıtsız kalınması giderildi.
+- Hata veren ya da durdurulan yanıtın yazılmış kısmı ve kaynakları artık kaybolmaz; hatanın nedeni arayüz dilinde gösterilir.
+- Oturum süresi dolunca istekler hata vermek yerine oturumu kendiliğinden yeniler.
+- Model yalnızca "düşünüp" yanıt yazmadığında soru bir kez daha sorulur; hizmet yoğunken (429) kısa süre beklenip yeniden denenir.
+- Soru modele iki kez gönderilmez; bağlantı kesilince model çağrısı durdurulur.
+- Yeni sohbet düğmesi boş sohbet biriktirmez, var olan boş sohbeti açar.
+- Aynı içerikli dosya aynı projeye ikinci kez eklenmez; yarıda kalan yükleme iz bırakmaz.
+- İşareti kaldırılan kaynaklar sayfa yenilenince yeniden işaretlenmez.
+- Silinen kaynaklar arama sonuçlarında görünmez; yeniden adlandırılan kaynaklar güncel adıyla görünür.
+
+### Hız ve sağlamlık
+- Yerel vektör araması bütün kümeleri tarar (kesin sonuç) ve yeni eklenen parçalar hemen diske yazıldığı için belirgin biçimde hızlandı.
+- `start.sh` arayüzün hazır derlemesini sunar, kod değişince kendiliğinden yeniden derler; derleme hata verirse önceki sürüm çalışmayı sürdürür. Servisler gerçekten yanıt verene kadar bekler, açılamayan servisin günlüğünü gösterir. Geliştirme için `FRONTEND_DEV=1`.
+- Arayüz testleri eklendi (`npm test`) ve GitHub denetimine katıldı.
+
 ### Güvenlik
 - Yüklenen dosyaların, web kaynaklarının ve görsellerin yolları artık yükleme klasörünün dışına çıkamaz (`safe_join`); proje silinirken klasör yolu da aynı şekilde denetlenir.
 - Derin araştırma raporlarındaki `[S1, S2]` kaynak işaretlerini çözen düzenli ifade, özel hazırlanmış metinlerde üstel sürede çalışabiliyordu; düzeltildi. Not başlığı ve markdown blok (başlık, liste, tablo) desenleri de geri izlemeye kapalı hale getirildi.

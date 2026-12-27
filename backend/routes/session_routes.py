@@ -7,7 +7,7 @@ from typing import Any, Optional, List
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, asc
+from sqlalchemy import asc, delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.citation_parser import CitationParser
@@ -93,6 +93,8 @@ def _full_message(m: Message) -> dict:
         "agent_role": m.agent_role,
         "parent_message_id": m.parent_message_id,
     }
+    if m._error:
+        msg_data["error"] = m._error
     citations = _safe_json(m.citations)
     if citations is not None:
         msg_data["citations"] = citations
@@ -148,17 +150,20 @@ async def create_session(
         select(Session)
         .where(Session.project_id == project_id)
         .where(
-            ~select(func.count())
-            .select_from(Message)
-            .where(Message.session_id == Session.id)
-            .where(Message.deleted_at.is_(None))
-            .correlate(Session)
-            .exists()
+            # EXISTS over a COUNT was always true, so every click left another empty chat behind.
+            ~exists().where(Message.session_id == Session.id, Message.deleted_at.is_(None))
         )
         .order_by(Session.created_at.desc())
-        .limit(1)
     )
-    empty_session = result.scalar_one_or_none()
+    empty_session, *surplus = result.scalars().all() or [None]
+    if surplus:
+        # Left behind by older versions. Chats whose messages were only hidden (edited) stay.
+        await db.execute(
+            delete(Session)
+            .where(Session.id.in_([s.id for s in surplus]))
+            .where(~exists().where(Message.session_id == Session.id))
+        )
+        await db.commit()
 
     if empty_session:
         return {
@@ -514,6 +519,9 @@ async def _process_messages_citations(messages: list, db: AsyncSession) -> list:
                 current_assistant_msg.pop("tool_calls", None)
                 current_assistant_msg.pop("reasoning_content", None)
 
+            # An answer is several rows (tool calls, then text); a failure is on its last row.
+            if m.get("error"):
+                current_assistant_msg["error"] = m["error"]
             current_parts.extend(_extract_parts(m))
 
     _flush_assistant()
@@ -532,10 +540,10 @@ async def generate_title_for_session(
     current_status = normalize_title_generation_status(session.title_generation_status)
     question = body.question.strip()
     if not question:
-        raise HTTPException(status_code=400, detail="Question is required")
+        raise HTTPException(status_code=400, detail=ui_msg("question_required"))
 
     if is_title_generation_locked(current_status, session.updated_at):
-        raise HTTPException(status_code=409, detail="Session title is already being generated")
+        raise HTTPException(status_code=409, detail=ui_msg("title_in_progress"))
     if current_status == SESSION_TITLE_STATUS_GENERATING:
         current_status = SESSION_TITLE_STATUS_FAILED
         session.title_generation_status = current_status
@@ -590,7 +598,7 @@ async def update_session(
     session = await require_session(db, session_id, current_user)
     if body.title is not None:
         if is_title_generation_locked(session.title_generation_status, session.updated_at):
-            raise HTTPException(status_code=409, detail="Session title is being generated")
+            raise HTTPException(status_code=409, detail=ui_msg("title_in_progress"))
         session.title = body.title
         session.title_generation_status = SESSION_TITLE_STATUS_IDLE
     await db.commit()

@@ -959,7 +959,7 @@ defineExpose({
 
 .placeholder-hint {
   padding: 8px 16px;
-  background: rgba(255, 255, 255, 0.8);
+  background: light-dark(rgba(255, 255, 255, 0.8), rgba(30, 31, 36, 0.8));
   border-radius: 4px;
 }
 
@@ -997,7 +997,7 @@ defineExpose({
 .pdf-page-container {
   display: flex;
   justify-content: center;
-  background: #f0f0f0;
+  background: light-dark(#f0f0f0, #2b2b2b);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -1063,7 +1063,7 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.8);
+  background: light-dark(rgba(255, 255, 255, 0.8), rgba(30, 31, 36, 0.8));
   color: var(--text-tertiary, var(--text-disabled));
   font-size: 13px;
   pointer-events: none;

@@ -927,8 +927,8 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
   display: flex;
   flex-direction: column;
   height: 100%;
-  --workflow-accent: #0f766e;
-  --workflow-accent-strong: #0f766e;
+  --workflow-accent: light-dark(#0f766e, #79d0c6);
+  --workflow-accent-strong: light-dark(#0f766e, #79d0c6);
   --workflow-accent-soft: rgba(20, 184, 166, 0.16);
   --workflow-accent-softer: rgba(20, 184, 166, 0.08);
   --workflow-accent-border: rgba(13, 148, 136, 0.24);
@@ -937,24 +937,24 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
 .workflow-detail-panel.theme-quick-read {
   --workflow-accent: var(--primary-color);
   --workflow-accent-strong: var(--primary-hover);
-  --workflow-accent-soft: rgba(147, 197, 253, 0.34);
+  --workflow-accent-soft: light-dark(rgba(147, 197, 253, 0.34), rgba(24, 56, 89, 0.34));
   --workflow-accent-softer: rgba(96, 165, 250, 0.1);
   --workflow-accent-border: rgba(37, 99, 235, 0.24);
 }
 
 .workflow-detail-panel.theme-deep-dive {
-  --workflow-accent: #4f46e5;
-  --workflow-accent-strong: #4338ca;
-  --workflow-accent-soft: rgba(199, 210, 254, 0.5);
+  --workflow-accent: light-dark(#4f46e5, #adb8fe);
+  --workflow-accent-strong: light-dark(#4338ca, #adb8fe);
+  --workflow-accent-soft: light-dark(rgba(199, 210, 254, 0.5), rgba(39, 46, 82, 0.5));
   --workflow-accent-softer: rgba(99, 102, 241, 0.1);
   --workflow-accent-border: rgba(79, 70, 229, 0.24);
 }
 
 .workflow-detail-panel.theme-custom {
-  --workflow-accent: #0f766e;
-  --workflow-accent-strong: #0f766e;
+  --workflow-accent: light-dark(#0f766e, #79d0c6);
+  --workflow-accent-strong: light-dark(#0f766e, #79d0c6);
   --workflow-accent-soft: rgba(20, 184, 166, 0.2);
-  --workflow-accent-softer: rgba(250, 204, 21, 0.11);
+  --workflow-accent-softer: light-dark(rgba(250, 204, 21, 0.11), rgba(63, 48, 0, 0.11));
   --workflow-accent-border: rgba(13, 148, 136, 0.26);
 }
 
@@ -962,7 +962,7 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
   display: flex;
   align-items: center;
   padding: 8px 16px;
-  background: #fff;
+  background: var(--bg-white);
   flex-shrink: 0;
   gap: 8px;
   border-radius: 16px 16px 0 0;
@@ -995,8 +995,8 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
 }
 
 .panel-export-btn:hover:not(:disabled) {
-  background: #dcfce7;
-  color: #16a34a;
+  background: light-dark(#dcfce7, #153121);
+  color: light-dark(#16a34a, #7ed58f);
 }
 
 .panel-export-btn:disabled {
@@ -1005,7 +1005,7 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
 }
 
 .panel-export-btn.loading {
-  color: #16a34a;
+  color: light-dark(#16a34a, #7ed58f);
 }
 
 .panel-export-btn .loading-spinner {
@@ -1065,8 +1065,8 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
 }
 
 .workflow-status-badge.status-cancelling {
-  background: #fef3c7;
-  color: #d97706;
+  background: light-dark(#fef3c7, #342a00);
+  color: light-dark(#d97706, #fca864);
 }
 
 .workflow-status-badge.status-processing::after {
@@ -1084,8 +1084,8 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
 }
 
 .workflow-status-badge.status-completed {
-  background: #dcfce7;
-  color: #16a34a;
+  background: light-dark(#dcfce7, #153121);
+  color: light-dark(#16a34a, #7ed58f);
 }
 
 .workflow-status-badge.status-failed {
@@ -1094,8 +1094,8 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
 }
 
 .workflow-status-badge.status-partial {
-  background: #fef3c7;
-  color: #d97706;
+  background: light-dark(#fef3c7, #342a00);
+  color: light-dark(#d97706, #fca864);
 }
 
 .workflow-status-badge.status-cancelled {
@@ -1115,7 +1115,7 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
   border: 1px solid rgba(245, 158, 11, 0.28);
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.1);
-  color: #b45309;
+  color: light-dark(#b45309, #fea574);
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
@@ -1131,7 +1131,7 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
 .panel-stop-btn:hover {
   background: rgba(245, 158, 11, 0.16);
   border-color: rgba(245, 158, 11, 0.45);
-  color: #92400e;
+  color: light-dark(#92400e, #fda57b);
 }
 
 .loading-dots {
@@ -1200,7 +1200,7 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   cursor: pointer;
@@ -1231,7 +1231,7 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
   right: 0;
   min-width: 200px;
   max-width: min(260px, calc(100vw - 48px));
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-top: none;
   border-radius: 0 0 8px 8px;
@@ -1356,7 +1356,7 @@ function parseMarkdownTable(content: string, feature: WorkflowContentFeature): P
 .step-regenerate-btn:hover:not(:disabled) {
   color: var(--primary-color);
   background: var(--info-soft);
-  border-color: #bfdbfe;
+  border-color: light-dark(#bfdbfe, #324966);
   box-shadow: 0 1px 2px rgba(37, 99, 235, 0.1);
   transform: translateY(-0.5px);
 }
@@ -1595,7 +1595,7 @@ h6.feature-heading {
 }
 
 .inline-citation.active {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: #fff;
 }
 
@@ -1620,7 +1620,7 @@ h6.feature-heading {
   left: 50%;
   transform: translateX(-50%);
   padding: 8px 12px;
-  background: var(--text-primary);
+  background: var(--bg-inverse);
   color: #fff;
   font-size: 12px;
   font-weight: 400;
@@ -1667,7 +1667,7 @@ h6.feature-heading {
   padding: 0 5px;
   gap: 2px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--info-soft) 0%, #bbdefb 100%);
+  background: linear-gradient(135deg, var(--info-soft) 0%, light-dark(#bbdefb, #13334b) 100%);
   border: 1px solid #64b5f6;
   font-size: 11px;
   font-weight: 500;
@@ -1681,12 +1681,12 @@ h6.feature-heading {
 }
 
 .inline-citation.web-citation:hover {
-  background: linear-gradient(135deg, #bbdefb 0%, #90caf9 100%);
+  background: linear-gradient(135deg, light-dark(#bbdefb, #13334b) 0%, light-dark(#90caf9, #0e3957) 100%);
   border-color: #42a5f5;
 }
 
 .inline-citation.web-citation.active {
-  background: linear-gradient(135deg, var(--primary-color) 0%, #1565c0 100%);
+  background: linear-gradient(135deg, var(--primary-fill) 0%, #1565c0 100%);
   border-color: #1565c0;
   color: #fff;
 }
@@ -1795,13 +1795,13 @@ h6.feature-heading {
 
 
 .feature-table .inline-citation.web-citation {
-  background: linear-gradient(135deg, var(--info-soft) 0%, #bbdefb 100%);
+  background: linear-gradient(135deg, var(--info-soft) 0%, light-dark(#bbdefb, #13334b) 100%);
   border: 1px solid #64b5f6;
   color: var(--primary-color);
 }
 
 .feature-table .inline-citation.web-citation:hover {
-  background: linear-gradient(135deg, #bbdefb 0%, #90caf9 100%);
+  background: linear-gradient(135deg, light-dark(#bbdefb, #13334b) 0%, light-dark(#90caf9, #0e3957) 100%);
 }
 
 
@@ -1818,7 +1818,7 @@ h6.feature-heading {
 .feature-paragraph :deep(.hashtag),
 .feature-list :deep(.hashtag) {
   display: inline;
-  color: #f43f5e;
+  color: light-dark(#f43f5e, #fda0a5);
   font-weight: 500;
   cursor: default;
 }
@@ -1889,7 +1889,7 @@ h6.feature-heading {
   border-radius: 4px;
   padding: 4px 8px;
   outline: none;
-  background: white;
+  background: var(--bg-white);
   width: 100%;
   min-width: 0;
 }

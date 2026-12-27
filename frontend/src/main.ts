@@ -3,6 +3,7 @@ import App from './App.vue'
 import router from './router'
 import { i18n } from './i18n'
 import { vKeyActivate } from './directives/keyActivate'
+import { installTheme } from './services/theme'
 import { installUiLanguageFetch } from './services/uiLanguageHeader'
 import { installGlobalTooltip } from './utils/globalTooltip'
 import { refreshMediaToken, startMediaTokenRefresh } from './services/api'
@@ -23,6 +24,17 @@ document.addEventListener(
   true,
 )
 
+// After an update, a page that is still open asks for files of the old build that are gone.
+window.addEventListener('vite:preloadError', (event) => {
+  const key = 'ln.reloadedForUpdate'
+  const last = Number(sessionStorage.getItem(key) || 0)
+  if (Date.now() - last < 30_000) return // Reloading did not help: show the error instead.
+  sessionStorage.setItem(key, String(Date.now()))
+  event.preventDefault()
+  window.location.reload()
+})
+
+installTheme()
 installUiLanguageFetch()
 installGlobalTooltip()
 

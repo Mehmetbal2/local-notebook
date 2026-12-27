@@ -13,6 +13,7 @@ import {
 import type { FileInfo } from '@/types'
 import type { WebSourceImportResponse } from '@/services/api'
 import type { UploadingFile } from '@/components/project/source/types'
+import { requestErrorMessage } from '@/utils/requestError'
 import { checkFileSize, isBibliographicName, isImageFile, MAX_FILE_COUNT } from './fileHelpers'
 
 type ToastType = 'success' | 'error' | 'info' | 'warning'
@@ -30,6 +31,23 @@ interface UseProjectSourceFilesOptions {
   showToast: (message: string, type?: ToastType, duration?: number) => void
   showConfirm: (options: ConfirmOptions) => Promise<boolean>
   onFileDeleted?: (fileId: string) => void
+}
+
+function readIdList(key: string): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function writeIdList(key: string, ids: Iterable<string>) {
+  try {
+    localStorage.setItem(key, JSON.stringify([...ids]))
+  } catch {
+    // Storage unavailable: the choice simply is not remembered.
+  }
 }
 
 export function useProjectSourceFiles({
@@ -63,12 +81,16 @@ export function useProjectSourceFiles({
     readyFiles.value.length > 0 && selectedFileIds.value.length === readyFiles.value.length
   )
 
+  // Sources the user unticked stay unticked after a reload; new sources start ticked.
+  const untickedKey = `ln.untickedSources.${projectId}`
+  const unticked = new Set(readIdList(untickedKey))
+
   watch(readyFiles, (newReadyFiles, oldReadyFiles) => {
     const oldIds = new Set((oldReadyFiles || []).map(f => f.id))
     const currentSelected = new Set(selectedFileIds.value)
 
     newReadyFiles.forEach(file => {
-      if (!oldIds.has(file.id)) {
+      if (!oldIds.has(file.id) && !unticked.has(file.id)) {
         currentSelected.add(file.id)
       }
     })
@@ -76,6 +98,18 @@ export function useProjectSourceFiles({
     const newIds = new Set(newReadyFiles.map(f => f.id))
     selectedFileIds.value = Array.from(currentSelected).filter(id => newIds.has(id))
   }, { immediate: true })
+
+  watch(selectedFileIds, (selectedIds) => {
+    const selected = new Set(selectedIds)
+    const existing = new Set(files.value.map(f => f.id))
+    for (const file of readyFiles.value) {
+      if (selected.has(file.id)) unticked.delete(file.id)
+      else unticked.add(file.id)
+    }
+    // Forget deleted sources, but only once the list has been loaded.
+    if (existing.size > 0) unticked.forEach(id => { if (!existing.has(id)) unticked.delete(id) })
+    writeIdList(untickedKey, unticked)
+  }, { deep: true })
 
   async function loadFiles() {
     try {
@@ -88,6 +122,7 @@ export function useProjectSourceFiles({
       }
     } catch (error) {
       console.error('Failed to load files:', error)
+      showToast(requestErrorMessage(error, t('ui.sourcesLoadFailed')), 'error', 5000)
     }
   }
 
@@ -130,6 +165,9 @@ export function useProjectSourceFiles({
     }
 
     const filesToUpload = fileList.slice(0, remainingCount)
+    if (filesToUpload.length < fileList.length) {
+      showToast(t('ui.fileLimitSkipped', { count: fileList.length - filesToUpload.length, max: MAX_FILE_COUNT }), 'warning', 6000)
+    }
     const validFiles: File[] = []
     const sizeErrors: string[] = []
     const typeErrors: string[] = []
@@ -164,6 +202,7 @@ export function useProjectSourceFiles({
 
     let successCount = 0
     let failedCount = 0
+    let lastError = ''
 
     for (let i = 0; i < validFiles.length; i++) {
       const file = validFiles[i]!
@@ -177,7 +216,7 @@ export function useProjectSourceFiles({
           },
           getModelOutputLanguage()
         )
-        files.value.push(uploaded)
+        files.value.unshift(uploaded)
         uploadItem.status = 'success'
         uploadItem.progress = 100
         successCount++
@@ -187,7 +226,8 @@ export function useProjectSourceFiles({
         }
       } catch (error: any) {
         console.error('Failed to upload file:', error)
-        const errorMsg = error?.response?.data?.error || error?.response?.data?.detail || error?.message || t('ui.uploadFailed')
+        const errorMsg = requestErrorMessage(error, t('ui.uploadFailed'))
+        lastError = `${file.name}: ${errorMsg}`
         uploadItem.status = 'error'
         uploadItem.error = errorMsg
         failedCount++
@@ -197,16 +237,17 @@ export function useProjectSourceFiles({
     isUploading.value = false
 
     if (failedCount > 0 && successCount > 0) {
-      showToast(t('ui.uploadMixedResult', { success: successCount, failed: failedCount }), 'info', 4000)
+      showToast(`${t('ui.uploadMixedResult', { success: successCount, failed: failedCount })}\n${lastError}`, 'warning', 7000)
     } else if (failedCount > 0) {
-      showToast(t('ui.filesUploadFailed', { count: failedCount }), 'error', 4000)
+      showToast(failedCount === 1 ? lastError : `${t('ui.filesUploadFailed', { count: failedCount })}\n${lastError}`, 'error', 7000)
     } else if (successCount > 0) {
       showToast(t('ui.filesUploadSucceeded', { count: successCount }), 'success', 3000)
     }
 
+    // Failed uploads stay in view longer: their reason is written next to the name.
     setTimeout(() => {
       uploadingFiles.value = []
-    }, 3000)
+    }, failedCount > 0 ? 10000 : 3000)
   }
 
   async function handleInsertText(content: string) {
@@ -222,15 +263,14 @@ export function useProjectSourceFiles({
     isUploading.value = true
     try {
       const uploaded = await uploadFile(projectId, file, undefined, getModelOutputLanguage())
-      files.value.push(uploaded)
+      files.value.unshift(uploaded)
 
       if (uploaded.status !== 'ready' && uploaded.status !== 'failed') {
         pollFileStatus(uploaded.id)
       }
     } catch (error: any) {
       console.error('Failed to upload pasted text:', error)
-      const msg = error?.response?.data?.error || error?.response?.data?.detail || error?.message || t('ui.uploadFailed')
-      showToast(msg, 'error', 4000)
+      showToast(requestErrorMessage(error, t('ui.uploadFailed')), 'error', 5000)
     } finally {
       isUploading.value = false
     }
@@ -273,6 +313,13 @@ export function useProjectSourceFiles({
           if (fileStatus.status === 'ready' || fileStatus.status === 'failed' || fileStatus.status === 'cancelled') {
             pollingFileIds.value.delete(fileStatus.id)
           }
+        }
+
+        // Deleted meanwhile (in another tab, for example): there is nothing left to wait for.
+        const known = new Set(result.files.map(file => file.id))
+        for (const id of fileIds.filter(id => !known.has(id))) {
+          pollingFileIds.value.delete(id)
+          files.value = files.value.filter(f => f.id !== id)
         }
 
         if (pollingFileIds.value.size === 0) {
@@ -441,25 +488,8 @@ export function useProjectSourceFiles({
 
   // ---- "Author - Year - Title" naming suggestions (the user always confirms) ----
   const namingDismissedKey = `ln.sourceNamingDismissed.${projectId}`
-  const namingDismissed = ref<Set<string>>(new Set(readDismissed()))
+  const namingDismissed = ref<Set<string>>(new Set(readIdList(namingDismissedKey)))
   const namingDialog = ref<{ visible: boolean; fileIds: string[]; saving: boolean }>({ visible: false, fileIds: [], saving: false })
-
-  function readDismissed(): string[] {
-    try {
-      const raw = JSON.parse(localStorage.getItem(namingDismissedKey) || '[]')
-      return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
-    } catch {
-      return []
-    }
-  }
-
-  function persistDismissed() {
-    try {
-      localStorage.setItem(namingDismissedKey, JSON.stringify([...namingDismissed.value]))
-    } catch {
-      // storage unavailable: the reminder simply comes back next time
-    }
-  }
 
   /** Ready sources whose names are not "Author - Year - Title" and that the user has not dismissed. */
   const filesNeedingNames = computed(() =>
@@ -484,7 +514,7 @@ export function useProjectSourceFiles({
     const next = new Set(namingDismissed.value)
     fileIds.forEach(id => next.add(id))
     namingDismissed.value = next
-    persistDismissed()
+    writeIdList(namingDismissedKey, next)
   }
 
   async function confirmSourceNames(renames: { id: string; fileName: string }[]) {
@@ -524,7 +554,7 @@ export function useProjectSourceFiles({
   /** Files added from "Search the web": show them and follow their processing. */
   function handleWebImported(result: WebSourceImportResponse) {
     for (const file of result.imported) {
-      if (!files.value.some(f => f.id === file.id)) files.value.push(file)
+      if (!files.value.some(f => f.id === file.id)) files.value.unshift(file)
       if (file.status !== 'ready' && file.status !== 'failed') pollFileStatus(file.id)
     }
     if (result.imported.length) {

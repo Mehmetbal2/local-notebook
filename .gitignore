@@ -85,6 +85,7 @@ pnpm-debug.log*
 
 # ── Frontend build ───────────────────────────────────────────────────────────
 frontend/dist/
+frontend/dist.new/
 
 # ── Runtime databases / generated user data ────────────────────────────────
 *.db

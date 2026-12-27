@@ -17,6 +17,7 @@ import {
   type WorkflowListItem,
 } from '@/services/api'
 import { t, getModelOutputLanguage } from '@/i18n'
+import { requestErrorMessage } from '@/utils/requestError'
 import {
   buildWorkflowPrompt,
   formatWorkflowElapsed as formatWorkflowElapsedText,
@@ -159,7 +160,7 @@ export function useProjectWorkflows({
       showToast(formatWorkflowGeneratingMessage(displayName), 'success')
     } catch (error) {
       console.error('Creating the report failed:', error)
-      showToast(t('ui.failedToCreateTheTaskTryAgainLater'), 'error')
+      showToast(requestErrorMessage(error, t('ui.failedToCreateTheTaskTryAgainLater')), 'error', 5000)
     }
   }
 
@@ -269,6 +270,8 @@ export function useProjectWorkflows({
       }
     } catch (error) {
       console.error('Loading the report list failed:', error)
+      // While a report is being followed, the status request reports connection problems.
+      if (!workflowPollingTimer.value) showToast(requestErrorMessage(error, t('ui.resultsLoadFailed')), 'error', 5000)
     }
   }
 

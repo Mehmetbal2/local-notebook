@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import httpx
-from utils.errors import public_error_message
+from utils.errors import public_error_message, service_error_text
 from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger(__name__)
@@ -155,15 +155,13 @@ class FunASRClient:
                         files={"file": (os.path.basename(file_path), f)},
                         data=data,
                     )
-        except httpx.TimeoutException:
-            return FunASRResult(success=False, error_message=ui_msg("asr_timeout", seconds=self.timeout))
-        except httpx.ConnectError:
-            return FunASRResult(success=False, error_message=ui_msg("asr_cannot_connect", url=self.base_url))
         except Exception as exc:
-            return FunASRResult(success=False, error_message=ui_msg("asr_failed_detail", error=exc))
+            logger.exception("Speech-to-text request to %s failed", self.base_url)
+            return FunASRResult(success=False, error_message=service_error_text("asr", exc))
 
         if response.status_code not in (200, 201):
-            return FunASRResult(success=False, error_message=_extract_error_message(response))
+            logger.error("Speech-to-text returned HTTP %d: %s", response.status_code, response.text[:500])
+            return FunASRResult(success=False, error_message=service_error_text("asr", status=response.status_code))
 
         try:
             payload = response.json()
@@ -174,7 +172,8 @@ class FunASRClient:
             return FunASRResult(success=False, error_message=ui_msg("asr_bad_format"))
 
         if payload.get("success") is False:
-            return FunASRResult(success=False, error_message=payload.get("error") or ui_msg("asr_failed"))
+            logger.error("Speech-to-text failed: %s", payload.get("error"))
+            return FunASRResult(success=False, error_message=ui_msg("asr_failed"))
 
         result_data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
         full_text = str(result_data.get("text") or result_data.get("full_text") or "").strip()

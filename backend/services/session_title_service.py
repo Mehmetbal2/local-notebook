@@ -5,11 +5,12 @@ from pathlib import PurePath
 from typing import Iterable
 
 import config
-import kosong
+from kosong.chat_provider import ChatProviderError
 from kosong.message import Message as KosongMessage
 from kosong.tooling.simple import SimpleToolset
 
 from services.llm_provider import create_llm_chat_provider
+from services.resilient_step import resilient_step
 from services.usage_service import record_model_usage
 
 logger = logging.getLogger("session_title_service")
@@ -128,9 +129,10 @@ async def generate_session_title(
     file_names: list[str],
     user_id: str,
 ) -> str:
+    """A short title for a chat. When the model cannot write one, the question itself is used."""
     api_key, base_url, model, api_format = await config.resolve_easy_task_llm_provider_config()
     if not api_key or not model:
-        raise RuntimeError("LLM is not configured; session title generation is unavailable.")
+        return _heuristic_session_title(question, file_names)
 
     chat_provider = create_llm_chat_provider(
         model=model,
@@ -156,12 +158,21 @@ async def generate_session_title(
 
     retry_note = ""
     for attempt in range(1, TITLE_MAX_ATTEMPTS + 1):
-        result = await kosong.step(
-            chat_provider=chat_provider,
-            system_prompt=_TITLE_SYSTEM_PROMPT,
-            toolset=SimpleToolset([]),
-            history=[KosongMessage(role="user", content=f"{prompt}\n\n{retry_note}")],
-        )
+        try:
+            result = await resilient_step(
+                chat_provider=chat_provider,
+                base_url=base_url,
+                model=model,
+                max_output=TITLE_MAX_TOKENS,
+                interactive=True,
+                system_prompt=_TITLE_SYSTEM_PROMPT,
+                toolset=SimpleToolset([]),
+                history=[KosongMessage(role="user", content=f"{prompt}\n\n{retry_note}")],
+            )
+        except ChatProviderError as exc:
+            # The answer itself reports what is wrong with the model; the title need not.
+            logger.warning("Session title generation failed: %s", exc)
+            break
         await record_model_usage(user_id=user_id, model=model, usage=result.usage)
 
         title = _clean_generated_title(result.message.extract_text())

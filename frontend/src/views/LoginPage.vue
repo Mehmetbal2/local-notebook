@@ -321,7 +321,7 @@ async function handleLogin() {
 .spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.35);
+  border: 2px solid light-dark(rgba(255, 255, 255, 0.35), rgba(60, 64, 72, 0.35));
   border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.7s linear infinite;

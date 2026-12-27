@@ -328,18 +328,18 @@ useEscapeClose(() => props.visible, () => emit('close'))
 }
 
 .naming-confidence.high {
-  background: var(--success-soft, #e6f4ea);
-  color: var(--success-color, #137333);
+  background: var(--success-soft);
+  color: var(--success-color);
 }
 
 .naming-confidence.medium {
-  background: var(--warning-soft, #fef7e0);
-  color: var(--warning-color, #b06000);
+  background: var(--warning-soft);
+  color: var(--warning-color);
 }
 
 .naming-confidence.low {
-  background: var(--error-soft, #fce8e6);
-  color: var(--error-color, #c5221f);
+  background: var(--error-soft);
+  color: var(--error-color);
 }
 
 .naming-note {

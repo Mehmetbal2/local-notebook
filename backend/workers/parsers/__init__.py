@@ -6,6 +6,7 @@ from .docx_parser import DocxParser
 from .epub_parser import EpubParser
 from .image_parser import ImageParser
 from .audio_parser import AudioParser
+from utils.errors import UserFacingError
 from utils.i18n import msg as ui_msg
 
 
@@ -35,7 +36,7 @@ def get_parser_for_file(file_path: str) -> "BaseParser":
     parser_class = PARSERS.get(ext)
 
     if not parser_class:
-        raise ValueError(ui_msg("unsupported_file_type", ext=ext))
+        raise UserFacingError(ui_msg("unsupported_file_type", ext=ext))
 
     return parser_class()
 

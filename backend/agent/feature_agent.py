@@ -21,13 +21,14 @@ from agent.capabilities import (
 from agent.prompts import FEATURE_AGENT_SYSTEM_PROMPT, build_feature_task_prompt
 from agent.tools.query_knowledge_base import CitationState
 
-import kosong
-from kosong.chat_provider import ChatProviderError
 from kosong.message import Message, TextPart
 from kosong.tooling.simple import SimpleToolset
+from services.context_window import SYSTEM_NOTICE_PREFIX
 from services.llm_provider import create_llm_chat_provider
+from services.resilient_step import resilient_step
 from services.feature_agent_trace_service import upsert_feature_agent_trace
 from services.usage_service import record_model_usage
+from utils.errors import UserFacingError
 from utils.i18n import msg as ui_msg
 
 logger = logging.getLogger("feature_agent")
@@ -154,7 +155,7 @@ class FeatureAgent:
         """
         api_key, base_url, model, api_format = await config.resolve_llm_provider_config()
         if not api_key or not model:
-            raise RuntimeError(ui_msg("llm_not_configured"))
+            raise UserFacingError(ui_msg("llm_not_configured"))
 
         chat_provider = create_llm_chat_provider(
             model=model,
@@ -244,7 +245,7 @@ class FeatureAgent:
                 history.append(Message(
                     role="user",
                     content=(
-                        "[System notice] The tool-call limit has been reached. "
+                        f"{SYSTEM_NOTICE_PREFIX} The tool-call limit has been reached. "
                         "Finish the current section immediately using the information already available, "
                         "and do not call any more tools. Output only the publishable section body; "
                         "do not include process notes, prefaces, separators, or afterwords."
@@ -252,11 +253,14 @@ class FeatureAgent:
                 ))
 
             try:
-                step_coro = kosong.step(
+                step_coro = resilient_step(
                     chat_provider=chat_provider,
+                    base_url=base_url,
+                    model=model,
                     system_prompt=self.system_prompt,
                     toolset=toolset,
                     history=history,
+                    max_output=MAX_OUTPUT_TOKENS,
                 )
                 if FEATURE_AGENT_LLM_STEP_TIMEOUT > 0:
                     step_result = await asyncio.wait_for(
@@ -268,14 +272,10 @@ class FeatureAgent:
             except asyncio.TimeoutError as e:
                 message = ui_msg("llm_step_timeout", seconds=FEATURE_AGENT_LLM_STEP_TIMEOUT)
                 await save_trace("failed", error=message)
-                raise RuntimeError(message) from e
+                raise UserFacingError(message) from e
             except asyncio.CancelledError:
                 await asyncio.shield(save_trace("failed", error="section generation cancelled or timed out"))
                 raise
-            except ChatProviderError as e:
-                message = _exception_message(e)
-                await save_trace("failed", error=message)
-                raise RuntimeError(ui_msg("llm_call_failed", error=message)) from e
             except Exception as e:
                 message = _exception_message(e)
                 await save_trace("failed", error=message)
@@ -320,7 +320,7 @@ class FeatureAgent:
         final_text = (final_text or "").strip()
         if not final_text:
             await save_trace("failed", error="empty section")
-            raise RuntimeError(ui_msg("section_empty"))
+            raise UserFacingError(ui_msg("section_empty"))
 
         blocks, next_display_num = markdown_to_blocks(
             final_text,

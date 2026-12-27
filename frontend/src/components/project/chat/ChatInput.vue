@@ -267,12 +267,12 @@ function handleInput(event: Event) {
 }
 
 .dictation-stop {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: #fff;
 }
 
 .dictation-stop:hover:not(:disabled) {
-  background: var(--primary-hover, var(--primary-color));
+  background: var(--primary-hover, var(--primary-fill));
   color: #fff;
 }
 
@@ -290,7 +290,7 @@ function handleInput(event: Event) {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--error-color);
+  background: var(--error-fill);
   animation: dictation-pulse 1.2s ease-in-out infinite;
 }
 
@@ -371,13 +371,13 @@ function handleInput(event: Event) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   border-radius: 50%;
 }
 
 .send-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
   transform: scale(1.05);
 }
 

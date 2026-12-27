@@ -1,5 +1,7 @@
 import logging
 import os
+import re
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
@@ -15,10 +17,16 @@ from schemas.settings import (
     SettingsUpdate,
 )
 from kosong._generate import generate
-from kosong.chat_provider import ChatProviderError
+from kosong.chat_provider import APIEmptyResponseError, ChatProviderError
 from kosong.message import Message
 from models.user import User
-from services.llm_provider import create_llm_chat_provider, normalize_llm_api_format
+from services import context_window
+from services.llm_provider import (
+    create_llm_chat_provider,
+    normalize_anthropic_base_url,
+    normalize_llm_api_format,
+    normalize_openai_base_url,
+)
 from services.usage_service import record_model_usage
 from utils.errors import public_error_message
 from utils.service_url import service_url_problem
@@ -111,6 +119,19 @@ async def _queue_reembed_all(db: AsyncSession, queue) -> int:
     return enqueued
 
 
+def _checked_context_window(value: str | None) -> str | None:
+    """A whole number of tokens within a sensible range, or None (find it out automatically)."""
+    text = re.sub(r"[\s.,_]", "", value or "")
+    if not text:
+        return None
+    if not text.isdecimal() or not context_window.MIN_CONFIGURED_WINDOW <= int(text) <= context_window.MAX_WINDOW:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=ui_msg("context_window_invalid", minimum=context_window.MIN_CONFIGURED_WINDOW),
+        )
+    return str(int(text))
+
+
 @router.patch("", response_model=SettingsResponse)
 async def update_settings(
     body: SettingsUpdate,
@@ -174,7 +195,14 @@ async def update_settings(
                 raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=problem)
             filtered[key] = str(value).strip()
 
+    if "llm_context_window" in filtered:
+        filtered["llm_context_window"] = _checked_context_window(filtered["llm_context_window"])
+
     await config.set_many(filtered, db)
+
+    if filtered.keys() & {"llm_api_key", "llm_base_url", "llm_model", "llm_api_format", "llm_context_window"}:
+        # The server may offer a different window after this change; it is learned again.
+        await context_window.forget_learned_limits()
 
     if "embedding_source" in filtered or "embedding_local_url" in filtered:
         import asyncio
@@ -366,6 +394,11 @@ async def _test_llm_provider(
         await record_model_usage(user_id=user_id, model=model, usage=result.usage)
         await _mark_verified(verified_key, True, db)
         return {"ok": True, "msg": ui_msg("conn_ok"), "verified": True}
+    except APIEmptyResponseError:
+        # The server accepted the key and the model. With a one-token answer, reasoning
+        # models often have nothing to show yet.
+        await _mark_verified(verified_key, True, db)
+        return {"ok": True, "msg": ui_msg("conn_ok"), "verified": True}
     except ChatProviderError as exc:
         await _mark_verified(verified_key, False, db)
         return {"ok": False, "msg": _test_error(exc)}
@@ -382,14 +415,14 @@ def _require_chat_params(
     require_base_url: bool = True,
 ) -> None:
     if not api_key:
-        raise HTTPException(status_code=400, detail="API key is required")
+        raise HTTPException(status_code=400, detail=ui_msg("api_key_required"))
     if require_base_url and not base_url:
-        raise HTTPException(status_code=400, detail="Base URL is required")
+        raise HTTPException(status_code=400, detail=ui_msg("base_url_required"))
     problem = service_url_problem(base_url) if base_url else None
     if problem:
         raise HTTPException(status_code=400, detail=problem)
     if not model:
-        raise HTTPException(status_code=400, detail="Model is required")
+        raise HTTPException(status_code=400, detail=ui_msg("model_required"))
 
 
 async def _resolve_test_config(
@@ -439,6 +472,58 @@ async def test_easy_task_llm(
         db,
         current_admin.id,
     )
+
+
+class ModelListRequest(BaseModel):
+    api_key: str | None = None
+    base_url: str | None = None
+    api_format: str | None = None
+
+
+def _listed_models(payload) -> list[dict]:
+    """Model names from a /models answer, with the context window where the server states it."""
+    items = payload.get("data") or payload.get("models") if isinstance(payload, dict) else payload
+    models: dict[str, dict] = {}
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, str):
+            item = {"id": item}
+        name = str(item.get("id") or item.get("name") or "").strip() if isinstance(item, dict) else ""
+        if not name:
+            continue
+        meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+        window = next(
+            (value for value in (
+                item.get("max_model_len"), item.get("context_length"), item.get("context_window"),
+                item.get("max_context_length"), item.get("max_input_tokens"), meta.get("n_ctx"),
+            ) if isinstance(value, int) and value > 0),
+            None,
+        )
+        models[name] = {"id": name, "context_window": window}
+    return sorted(models.values(), key=lambda model: model["id"].lower())[:500]
+
+
+@router.post("/models")
+async def list_provider_models(body: ModelListRequest, _: User = Depends(get_current_admin)) -> dict:
+    """The models a provider offers, so their names need not be typed from memory."""
+    if not body.base_url:
+        raise HTTPException(status_code=400, detail=ui_msg("base_url_required"))
+    problem = service_url_problem(body.base_url)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    if normalize_llm_api_format(body.api_format) == "anthropic":
+        url = f"{normalize_anthropic_base_url(body.base_url)}/v1/models?limit=100"
+        headers = {"x-api-key": body.api_key or "", "anthropic-version": "2023-06-01"}
+    else:
+        url = f"{normalize_openai_base_url(body.base_url)}/models"
+        headers = {"Authorization": f"Bearer {body.api_key or ''}"}
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.get(url, headers=headers)
+        response.raise_for_status()
+        return {"models": _listed_models(response.json())}
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Could not list models: %s", exc)
+        raise HTTPException(status_code=502, detail=ui_msg("model_list_failed")) from exc
 
 
 @router.post("/test/vlm")

@@ -394,13 +394,13 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .select-all-checkbox.checked {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
 
 .select-all-checkbox.indeterminate {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
@@ -449,7 +449,7 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .file-checkbox.checked {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
@@ -465,7 +465,7 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .file-icon.audio {
-  color: #9333ea;
+  color: light-dark(#9333ea, #ccabfd);
 }
 
 .file-icon.document {
@@ -515,21 +515,21 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .workflow-icon.source-quick-read {
-  background: linear-gradient(135deg, rgba(147, 197, 253, 0.5) 0%, rgba(96, 165, 250, 0.5) 100%);
+  background: linear-gradient(135deg, light-dark(rgba(147, 197, 253, 0.5), rgba(24, 56, 89, 0.5)) 0%, rgba(96, 165, 250, 0.5) 100%);
   color: var(--primary-hover);
 }
 
 .workflow-icon.source-deep-dive {
-  background: linear-gradient(135deg, rgba(199, 210, 254, 0.5) 0%, rgba(165, 180, 252, 0.5) 100%);
-  color: #4338ca;
+  background: linear-gradient(135deg, light-dark(rgba(199, 210, 254, 0.5), rgba(39, 46, 82, 0.5)) 0%, rgba(165, 180, 252, 0.5) 100%);
+  color: light-dark(#4338ca, #adb8fe);
 }
 
 .workflow-icon.source-custom {
   background:
-    linear-gradient(135deg, rgba(20, 184, 166, 0.28) 0%, rgba(250, 204, 21, 0.34) 100%),
-    radial-gradient(circle at 85% 12%, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0) 34%);
+    linear-gradient(135deg, rgba(20, 184, 166, 0.28) 0%, light-dark(rgba(250, 204, 21, 0.34), rgba(63, 48, 0, 0.34)) 100%),
+    radial-gradient(circle at 85% 12%, light-dark(rgba(255, 255, 255, 0.68), rgba(30, 31, 36, 0.68)) 0%, light-dark(rgba(255, 255, 255, 0), rgba(30, 31, 36, 0)) 34%);
   border: 1px solid rgba(13, 148, 136, 0.28);
-  color: #0f766e;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .workflow-desc {
@@ -628,12 +628,12 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .workflow-config-btn.confirm {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
 }
 
 .workflow-config-btn.confirm:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 .workflow-config-btn.confirm:disabled {

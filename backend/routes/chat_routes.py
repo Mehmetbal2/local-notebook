@@ -1,6 +1,9 @@
 import asyncio
+import contextlib
 import json
 import logging
+import re
+from datetime import datetime, timezone
 from typing import AsyncGenerator, Optional
 
 from fastapi import UploadFile, APIRouter, Depends, HTTPException, Request
@@ -21,7 +24,10 @@ from utils.i18n import msg as ui_msg
 router = APIRouter(prefix="/chat", tags=["chat"])
 logger = logging.getLogger("chat_routes")
 
-# Strong references for fire-and-forget persistence after a cancelled stream.
+# The browser treats a stream that is silent for much longer than this as broken.
+HEARTBEAT_SECONDS = 10.0
+
+# Strong references to saves that outlive their response.
 _background_tasks: set = set()
 
 _STOPPED_LABELS = {
@@ -39,203 +45,215 @@ def _stop_label(output_language: Optional[str]) -> str:
     )
 
 
-async def _persist_cancelled_answer(
+# A citation marker that was cut off when the answer stopped ("... [citation_1").
+_CUT_CITATION = re.compile(r"\[(?:c(?:i(?:t(?:a(?:t(?:i(?:o(?:n(?:_\w*)?)?)?)?)?)?)?)?)?$")
+
+
+async def _save_turn(
     session_id: str,
-    partial_text: str,
-    started_at,
-    output_language: Optional[str],
+    agent,
+    *,
+    started_at: datetime,
     general_chat: bool,
-) -> None:
-    """Keep the text the user already saw when they stopped the answer.
+    closing_note: str | None = None,
+    error: str | None = None,
+) -> str | None:
+    """Store what the agent produced for one question; returns the id of the last answer row.
 
-    Opens its own session because the request-scoped session may be closing while the
-    cancelled response task is being torn down.
+    A stopped or failed answer is stored too, with the text, tool work and sources the
+    reader already saw. It uses its own database session, because the request's session may
+    be closing while a cancelled response is torn down.
     """
-    from datetime import datetime, timezone
-
     from database import AsyncSessionLocal
 
-    label = _stop_label(output_language)
-    body = (partial_text or "").strip()
-    content = f"{body}\n\n_{label}_" if body else f"_{label}_"
-    try:
-        async with AsyncSessionLocal() as session_db:
-            session_db.add(
-                Message(
+    finished_at = datetime.now(timezone.utc)
+    turn = list(agent.conversation_history)
+    if closing_note is not None or error is not None:
+        partial = _CUT_CITATION.sub("", agent.partial_answer).rstrip()
+        turn.append({
+            "role": "assistant",
+            "content": "\n\n".join(text for text in (partial, closing_note) if text),
+            "reasoning_content": agent.partial_reasoning or None,
+            "error": error,
+        })
+    if not turn:
+        return None
+
+    last_answer: Message | None = None
+    async with AsyncSessionLocal() as db:
+        for item in turn:
+            if item["role"] == "assistant":
+                calls = item.get("tool_calls")
+                last_answer = Message(
                     session_id=session_id,
                     role="assistant",
-                    content=content,
-                    started_at=started_at,
-                    finished_at=datetime.now(timezone.utc),
-                    agent_role="general" if general_chat else None,
-                )
-            )
-            live_session = await session_db.get(Session, session_id)
-            if live_session is not None:
-                # The user message and this marker were not counted by the normal path.
-                live_session.message_count = (live_session.message_count or 0) + 2
-                live_session.updated_at = datetime.now(timezone.utc)
-            await session_db.commit()
-    except Exception:
-        logger.exception("Failed to persist cancelled assistant message")
-
-
-async def _agent_sse(
-    session: Session,
-    user_id: str,
-    user_message: str,
-    file_ids: list[str],
-    db: AsyncSession,
-    enable_web_search: bool = False,
-    user_msg_id: Optional[str] = None,
-    workflow_redis=None,
-    output_language: Optional[str] = None,
-    general_chat: bool = False,
-) -> AsyncGenerator[str, None]:
-    from datetime import datetime, timezone
-    from agent.chat_agent import ChatAgent
-    import json as _json
-
-    agent = ChatAgent()
-
-    conversation_history: list = []
-    citation_counter = 0
-    next_citation_display_num = 1
-    last_total_tokens = None
-    started_at = datetime.now(timezone.utc)
-    partial_text: list[str] = []
-    completed = False
-
-    try:
-        async for event in agent.ask_stream(
-            question=user_message,
-            session_id=session.id,
-            project_id=session.project_id,
-            user_id=user_id,
-            file_ids=file_ids or None,
-            enable_web_search=enable_web_search,
-            workflow_redis=workflow_redis,
-            output_language=output_language,
-            general_chat=general_chat,
-        ):
-            if event["type"] == "text":
-                partial_text.append(event.get("content") or "")
-            elif event["type"] == "citations":
-                conversation_history = event.get("conversation_history") or []
-                citation_counter = event.get("citation_counter", 0)
-                next_citation_display_num = event.get("next_citation_display_num", 1)
-                last_total_tokens = event.get("last_total_tokens")
-
-            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-
-        completed = True
-
-    except Exception as e:
-        completed = True
-        logger.exception("ChatAgent stream error")
-        public_message = public_error_message(e)
-        yield f"data: {json.dumps({'type': 'error', 'message': public_message}, ensure_ascii=False)}\n\n"
-
-        try:
-            error_msg = Message(
-                session_id=session.id,
-                role="assistant",
-                content=f"Generation failed: {public_message}",
-                started_at=started_at,
-                finished_at=datetime.now(timezone.utc),
-                _error=public_message,
-            )
-            db.add(error_msg)
-            await db.commit()
-        except Exception:
-            logger.exception("Failed to persist error message")
-        return
-    finally:
-        if not completed:
-            try:
-                task = asyncio.create_task(
-                    _persist_cancelled_answer(
-                        session.id,
-                        "".join(partial_text),
-                        started_at,
-                        output_language,
-                        general_chat,
-                    )
-                )
-                _background_tasks.add(task)
-                task.add_done_callback(_background_tasks.discard)
-            except Exception:
-                logger.exception("Could not schedule cancelled-answer persistence")
-
-    finished_at = datetime.now(timezone.utc)
-
-    if not conversation_history:
-        return
-
-    try:
-        last_assistant_id = None
-        last_assistant_msg: Optional[Message] = None
-        for msg in conversation_history:
-            role = msg.get("role")
-            content = msg.get("content") or ""
-
-            if role == "assistant":
-                tool_calls_data = msg.get("tool_calls")
-                tool_calls_json = _json.dumps(tool_calls_data, ensure_ascii=False) if tool_calls_data else None
-
-                assistant_msg = Message(
-                    session_id=session.id,
-                    role="assistant",
-                    content=content,
-                    reasoning_content=msg.get("reasoning_content"),
-                    tool_calls=tool_calls_json,
+                    content=item.get("content") or "",
+                    reasoning_content=item.get("reasoning_content"),
+                    tool_calls=json.dumps(calls, ensure_ascii=False) if calls else None,
                     started_at=started_at,
                     finished_at=finished_at,
                     # Marks answers given without sources so the UI can label them later too.
                     agent_role="general" if general_chat else None,
+                    _error=item.get("error"),
                 )
-                db.add(assistant_msg)
-                last_assistant_msg = assistant_msg
-
-            elif role == "tool":
-                tool_meta = {
-                    "tool_call_id": msg.get("tool_call_id"),
-                    "name": msg.get("name"),
-                }
-                citations_data = msg.get("citations")
-                citations_json = _json.dumps(citations_data, ensure_ascii=False) if citations_data else None
-
+                db.add(last_answer)
+            elif item["role"] == "tool":
+                citations = item.get("citations")
                 db.add(Message(
-                    session_id=session.id,
+                    session_id=session_id,
                     role="tool",
-                    content=content,
-                    tool_calls=_json.dumps(tool_meta, ensure_ascii=False),
-                    citations=citations_json,
+                    content=item.get("content") or "",
+                    tool_calls=json.dumps(
+                        {"tool_call_id": item.get("tool_call_id"), "name": item.get("name")},
+                        ensure_ascii=False,
+                    ),
+                    citations=json.dumps(citations, ensure_ascii=False) if citations else None,
                 ))
+            # One row at a time: the default created_at values order the messages of a turn.
+            await db.flush()
 
-        await db.flush()
-        last_assistant_id = last_assistant_msg.id if last_assistant_msg else None
+        live_session = await db.get(Session, session_id)
+        if live_session is None:
+            # The chat was deleted while the answer was written.
+            await db.rollback()
+            return None
+        live_session.citation_counter = max(agent.session_citation_counter, live_session.citation_counter or 0)
+        live_session.next_citation_display_num = max(
+            agent.session_next_display_num, live_session.next_citation_display_num or 1
+        )
+        live_session.message_count = (live_session.message_count or 0) + len(turn) + 1
+        live_session.updated_at = finished_at
+        if agent.last_total_tokens is not None:
+            live_session.last_total_tokens = agent.last_total_tokens
         await db.commit()
+        return last_answer.id if last_answer else None
 
-        saved_count = len(conversation_history) + 1
-        # The request's `session` instance is detached by the time the stream body runs
-        # (the dependency's DB session has closed), so changes to it were silently lost.
-        # Load it again in the session that is writing.
-        live_session = await db.get(type(session), session.id)
-        if live_session is not None:
-            live_session.citation_counter = max(citation_counter, live_session.citation_counter or 0)
-            live_session.next_citation_display_num = max(next_citation_display_num, live_session.next_citation_display_num or 1)
-            live_session.message_count = (live_session.message_count or 0) + saved_count
-            live_session.updated_at = finished_at
-            if last_total_tokens is not None:
-                live_session.last_total_tokens = last_total_tokens
-            await db.commit()
 
-        if user_msg_id and last_assistant_id:
-            yield f"data: {json.dumps({'type': 'message_ids', 'user_message_id': user_msg_id, 'assistant_message_id': last_assistant_id}, ensure_ascii=False)}\n\n"
-
+async def _save_stopped_turn(session_id: str, agent, **kwargs) -> None:
+    try:
+        await _save_turn(session_id, agent, **kwargs)
     except Exception:
-        logger.exception("Failed to persist conversation history")
+        logger.exception("Failed to save a stopped answer")
+
+
+def _keep(coroutine) -> asyncio.Task:
+    """Start a task that finishes even when the response that started it is gone."""
+    task = asyncio.create_task(coroutine)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
+
+
+def _sse(event: dict) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+async def _with_heartbeat(events: AsyncGenerator[dict, None], interval: float) -> AsyncGenerator[Optional[dict], None]:
+    """The events of a stream, and None after every `interval` seconds without one.
+
+    Closing this generator closes the stream, which ends a model call that is still running.
+    """
+    waiting: Optional[asyncio.Future] = None
+    try:
+        while True:
+            waiting = waiting or asyncio.ensure_future(anext(events))
+            done, _ = await asyncio.wait({waiting}, timeout=interval)
+            if not done:
+                yield None
+                continue
+            finished, waiting = waiting, None
+            try:
+                event = finished.result()
+            except StopAsyncIteration:
+                return
+            yield event
+    finally:
+        if waiting is not None:
+            waiting.cancel()
+            await asyncio.gather(waiting, return_exceptions=True)
+        await events.aclose()
+
+
+async def _agent_sse(
+    session_id: str,
+    project_id: str,
+    user_id: str,
+    user_message: str,
+    user_msg_id: str,
+    file_ids: list[str],
+    enable_web_search: bool = False,
+    workflow_redis=None,
+    output_language: Optional[str] = None,
+    general_chat: bool = False,
+) -> AsyncGenerator[str, None]:
+    from agent.chat_agent import ChatAgent
+
+    agent = ChatAgent()
+    started_at = datetime.now(timezone.utc)
+    settled = False  # the answer is saved, or being saved, by the code below
+    error: str | None = None
+
+    try:
+        # The browser needs the id right away: editing or repeating the question must also
+        # work when the answer fails or is stopped.
+        yield _sse({"type": "user_message", "user_message_id": user_msg_id})
+
+        try:
+            events = agent.ask_stream(
+                question=user_message,
+                session_id=session_id,
+                project_id=project_id,
+                user_id=user_id,
+                file_ids=file_ids or None,
+                enable_web_search=enable_web_search,
+                workflow_redis=workflow_redis,
+                output_language=output_language,
+                general_chat=general_chat,
+            )
+            async with contextlib.aclosing(_with_heartbeat(events, HEARTBEAT_SECONDS)) as beating:
+                async for event in beating:
+                    if event is None:
+                        # A comment line: the browser learns that the server is still working.
+                        yield ": waiting\n\n"
+                        continue
+                    if event["type"] == "error":
+                        error = event["message"]
+                        break
+                    # The model's own transcript stays on the server.
+                    yield _sse({k: v for k, v in event.items() if k != "conversation_history"})
+        except Exception as exc:
+            logger.exception("ChatAgent stream error")
+            error = public_error_message(exc)
+
+        settled = True
+        try:
+            # Shielded: a reader who leaves at this moment must not lose the finished answer.
+            answer_id = await asyncio.shield(_keep(_save_turn(
+                session_id, agent, started_at=started_at, general_chat=general_chat, error=error
+            )))
+        except Exception:
+            logger.exception("Failed to save the answer")
+            answer_id = None
+
+        if error is not None:
+            shown = bool(agent.partial_answer.strip() or agent.conversation_history)
+            yield _sse({"type": "error", "message": error, "has_partial": shown})
+        if answer_id:
+            yield _sse({
+                "type": "message_ids",
+                "user_message_id": user_msg_id,
+                "assistant_message_id": answer_id,
+            })
+    finally:
+        if not settled:
+            # Stopped by the reader (the connection closed).
+            _keep(_save_stopped_turn(
+                session_id,
+                agent,
+                started_at=started_at,
+                general_chat=general_chat,
+                closing_note=f"_{_stop_label(output_language)}_",
+            ))
 
 
 @router.post("/stream")
@@ -247,20 +265,19 @@ async def chat_stream(
 ) -> StreamingResponse:
     session = await require_session(db, body.session_id, current_user)
 
-    import json as _json
     user_msg = Message(
         session_id=body.session_id,
         role="user",
         content=body.message,
-        used_file_ids="[]" if body.general_chat else (_json.dumps(body.file_ids) if body.file_ids else None),
+        used_file_ids="[]" if body.general_chat else (json.dumps(body.file_ids) if body.file_ids else None),
     )
     db.add(user_msg)
     await db.commit()
 
     return StreamingResponse(
-        _agent_sse(session, current_user.id, body.message, [] if body.general_chat else body.file_ids, db,
-                   body.enable_web_search,
-                   user_msg_id=user_msg.id,
+        _agent_sse(session.id, session.project_id, current_user.id, body.message, user_msg.id,
+                   [] if body.general_chat else body.file_ids,
+                   enable_web_search=body.enable_web_search,
                    workflow_redis=request.app.state.redis,
                    output_language=body.output_language,
                    general_chat=body.general_chat),
@@ -291,7 +308,6 @@ async def edit_message_and_regenerate(
     if original_msg.role != "user":
         raise HTTPException(status_code=400, detail=ui_msg("only_user_messages_editable"))
 
-    from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
 
     await db.execute(
@@ -304,12 +320,11 @@ async def edit_message_and_regenerate(
     await db.commit()
     logger.info(f"[edit_message] soft-deleted message_id={message_id} and the messages after it")
 
-    import json as _json
     new_user_msg = Message(
         session_id=session_id,
         role="user",
         content=body.content,
-        used_file_ids="[]" if body.general_chat else (_json.dumps(body.file_ids) if body.file_ids else None),
+        used_file_ids="[]" if body.general_chat else (json.dumps(body.file_ids) if body.file_ids else None),
         parent_message_id=message_id,
     )
     db.add(new_user_msg)
@@ -322,9 +337,9 @@ async def edit_message_and_regenerate(
 
     return StreamingResponse(
         _agent_sse(
-            session, current_user.id, body.content, [] if body.general_chat else (body.file_ids or []), db,
+            session.id, session.project_id, current_user.id, body.content, new_user_msg.id,
+            [] if body.general_chat else (body.file_ids or []),
             enable_web_search=body.enable_web_search,
-            user_msg_id=new_user_msg.id,
             workflow_redis=request.app.state.redis,
             output_language=body.output_language,
             general_chat=body.general_chat,

@@ -76,7 +76,7 @@ const emit = defineEmits<{
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   border-radius: 8px;
   font-size: 10px;

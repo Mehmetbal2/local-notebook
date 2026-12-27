@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -167,9 +168,11 @@ async def _delete_file(db: AsyncSession, db_file: File, request: Request | None 
     await db.execute(sa_delete(Block).where(Block.file_id == db_file.id))
     await db.execute(sa_delete(Image).where(Image.file_id == db_file.id))
     await db.delete(db_file)
+    from services import keyword_search
     from services.project_search import forget_file
 
-    forget_file(db_file.id)
+    file_id = db_file.id
+    forget_file(file_id)
     # A project overview that mentioned this file is now wrong; clear it rather than
     # leaving a stale description ("one PDF" for a project with zero files).
     project = await db.get(Project, project_id)
@@ -177,6 +180,10 @@ async def _delete_file(db: AsyncSession, db_file: File, request: Request | None 
     if summary_cleared:
         project.summary = None
     await db.commit()
+    try:
+        await asyncio.to_thread(keyword_search.forget_files, [file_id])
+    except Exception:
+        logger.warning("Could not remove %s from the keyword index", file_id, exc_info=True)
 
     # Rebuild the overview from the remaining sources in the background: the user should
     # not wait for an LLM call while deleting a file.
@@ -234,6 +241,29 @@ def _reserve_upload_path(project_dir: Path, file_name: str) -> Path:
     raise ValueError("no free file name")
 
 
+def _file_digest(path: Path) -> str | None:
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.file_digest(handle, "sha256").hexdigest()
+    except OSError:
+        return None
+
+
+async def _same_content(db: AsyncSession, project_id: str, size: int, digest: str) -> File | None:
+    """A source of the project with exactly this content that is usable or being processed."""
+    result = await db.execute(
+        select(File).where(
+            File.project_id == project_id,
+            File.file_size == size,
+            File.status.in_(["ready", *ACTIVE_FILE_STATUSES]),
+        )
+    )
+    for candidate in result.scalars():
+        if await asyncio.to_thread(_file_digest, _resolve_db_file_path(candidate)) == digest:
+            return candidate
+    return None
+
+
 @router.post("", response_model=FileResponse, status_code=status.HTTP_201_CREATED)
 async def upload_file(
     project_id: str,
@@ -250,7 +280,7 @@ async def upload_file(
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"File type '{ext}' not supported.",
+            detail=ui_msg("upload_unsupported", ext=ext),
         )
 
     if clean_filename.startswith("~$") or clean_filename.lower() in {
@@ -258,7 +288,7 @@ async def upload_file(
     }:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Temporary or system files cannot be uploaded.",
+            detail=ui_msg("upload_system_file"),
         )
 
     if ext.lstrip(".") in TEXT_EXTENSIONS:
@@ -267,12 +297,12 @@ async def upload_file(
         if not sample:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="The text file is empty.",
+                detail=ui_msg("upload_empty"),
             )
         if looks_like_binary(sample):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="The file contains binary data and cannot be parsed as text.",
+                detail=ui_msg("upload_binary"),
             )
 
     try:
@@ -282,21 +312,34 @@ async def upload_file(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Invalid file name.",
+            detail=ui_msg("upload_bad_name"),
         )
 
     file_size = 0
-    async with aiofiles.open(dest, "wb") as f:
-        while chunk := await file.read(UPLOAD_CHUNK_SIZE):
-            file_size += len(chunk)
-            await f.write(chunk)
+    digest = hashlib.sha256()
+    try:
+        async with aiofiles.open(dest, "wb") as f:
+            while chunk := await file.read(UPLOAD_CHUNK_SIZE):
+                file_size += len(chunk)
+                digest.update(chunk)
+                await f.write(chunk)
 
-    if file_size == 0:
+        if file_size == 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=ui_msg("upload_empty"),
+            )
+        existing = await _same_content(db, project_id, file_size, digest.hexdigest())
+        if existing is not None:
+            # The same text twice would fill the search results with doubles.
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=ui_msg("upload_duplicate", name=existing.file_name),
+            )
+    except BaseException:
+        # Refused, failed or cancelled: do not leave a file without a record behind.
         dest.unlink(missing_ok=True)
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="The uploaded file is empty.",
-        )
+        raise
 
     db_file = File(
         project_id=project_id,
@@ -353,7 +396,10 @@ async def update_file(
     current_user: User = Depends(get_current_user),
 ) -> dict:
     db_file = await _get_file_or_404(db, file_id, current_user)
-    db_file.file_name = body.file_name
+    name = " ".join(body.file_name.split())
+    if not name:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=ui_msg("upload_bad_name"))
+    db_file.file_name = name[:255]
     await db.commit()
     await db.refresh(db_file)
     return {
@@ -602,7 +648,6 @@ async def get_file_content(
     from models.segment import Segment
     from models.block import Block
     from sqlalchemy import select, asc
-    import json
 
     db_file = await _get_file_or_404(db, file_id, current_user)
 
@@ -711,7 +756,6 @@ async def get_file_pages(
     from models.segment import Segment
     from models.block import Block
     from sqlalchemy import select, asc, func
-    import json
 
     db_file = await _get_file_or_404(db, file_id, current_user)
 
@@ -855,7 +899,7 @@ async def get_file_raw(
 
     file_path = _resolve_db_file_path(db_file)
     if not file_path.exists():
-        raise HTTPException(status_code=404, detail="File not found on disk")
+        raise HTTPException(status_code=404, detail=ui_msg("file_missing_on_disk"))
 
     content_type = "application/octet-stream"
     if db_file.file_type == "pdf":
@@ -901,7 +945,7 @@ async def preview_file(
 
     file_path = _resolve_db_file_path(db_file)
     if not file_path.exists():
-        raise HTTPException(status_code=404, detail="File not found on disk")
+        raise HTTPException(status_code=404, detail=ui_msg("file_missing_on_disk"))
 
     mime_types = {
         "jpg": "image/jpeg",
@@ -928,7 +972,6 @@ async def preview_embedded_image(
     from fastapi.responses import FileResponse
     from models.block import Block
     from sqlalchemy import asc
-    import json
     import mimetypes
 
     if image_index < 0:
@@ -1022,7 +1065,6 @@ async def get_blocks_bbox(
         bbox = None
         if row.extra:
             try:
-                import json
                 extra = json.loads(row.extra) if isinstance(row.extra, str) else row.extra
                 bbox = extra.get("bbox")
             except (json.JSONDecodeError, AttributeError):
@@ -1049,7 +1091,6 @@ async def find_block_by_position(
 ) -> dict:
     from models.block import Block
     from sqlalchemy import select, and_
-    import json
 
     db_file = await _get_file_or_404(db, file_id, current_user)
 
@@ -1153,7 +1194,7 @@ async def get_image_info(
 
     IMAGE_TYPES = {"jpg", "jpeg", "png"}
     if db_file.file_type not in IMAGE_TYPES:
-        raise HTTPException(status_code=400, detail="Not an image file")
+        raise HTTPException(status_code=400, detail=ui_msg("not_an_image"))
 
     if db_file.status != "ready":
         raise HTTPException(status_code=400, detail=ui_msg("file_not_ready"))

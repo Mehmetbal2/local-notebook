@@ -97,7 +97,7 @@
       <div class="upload-status">
         <template v-if="item.status === 'uploading'">{{ item.progress }}%</template>
         <template v-else-if="item.status === 'success'">{{ $t('ui.done') }}</template>
-        <template v-else-if="item.status === 'error'">{{ $t('ui.failed') }}</template>
+        <template v-else-if="item.status === 'error'">{{ item.error || $t('ui.failed') }}</template>
       </div>
     </div>
   </div>
@@ -695,7 +695,7 @@ function getSourceStatusText(file: FileInfo): string {
 .source-search-error {
   margin: 0;
   font-size: 12px;
-  color: #b42318;
+  color: light-dark(#b42318, #fda294);
 }
 
 .source-search-empty {
@@ -706,7 +706,7 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .search-hit {
-  background: #fde68a;
+  background: light-dark(#fde68a, #382d00);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
@@ -872,7 +872,7 @@ function getSourceStatusText(file: FileInfo): string {
 
 .upload-progress-fill {
   height: 100%;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-radius: 3px;
   transition: width 0.2s ease;
 }
@@ -882,7 +882,7 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .upload-progress-item.error .upload-progress-fill {
-  background: var(--error-color);
+  background: var(--error-fill);
 }
 
 .upload-status {
@@ -939,7 +939,7 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .select-all-row:hover .select-all-check::before {
-  background: rgba(0, 0, 0, 0.04);
+  background: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.05));
 }
 
 .select-all-row:hover .select-all-check {
@@ -947,13 +947,13 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .select-all-check.checked {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
 
 .select-all-row:hover .select-all-check.checked::before {
-  background: rgba(0, 0, 0, 0.06);
+  background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
 }
 
 .sources-list {
@@ -1008,11 +1008,11 @@ function getSourceStatusText(file: FileInfo): string {
 
 .source-item.pending {
   cursor: default;
-  background: rgba(0, 0, 0, 0.03);
+  background: light-dark(rgba(0, 0, 0, 0.03), rgba(255, 255, 255, 0.04));
 }
 
 .source-item.pending:hover {
-  background: rgba(0, 0, 0, 0.05);
+  background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.07));
 }
 
 .source-item.processing {
@@ -1061,11 +1061,11 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .source-icon.image-icon {
-  color: #34a853;
+  color: light-dark(#34a853, #7fd58e);
 }
 
 .source-icon.audio-icon {
-  color: #9333ea;
+  color: light-dark(#9333ea, #ccabfd);
 }
 
 .source-menu-wrapper {
@@ -1165,7 +1165,7 @@ function getSourceStatusText(file: FileInfo): string {
 
 .source-processing-fill {
   height: 100%;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-radius: inherit;
   transition: width 0.25s ease;
 }
@@ -1176,7 +1176,7 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .source-status.cancelled {
-  color: var(--warning-color, #b45309);
+  color: var(--warning-color);
 }
 
 .source-item.managing {
@@ -1207,7 +1207,7 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .source-stop-btn:hover {
-  background: var(--error-soft, rgba(239, 68, 68, 0.1));
+  background: var(--error-soft);
   color: var(--error-color);
 }
 
@@ -1275,18 +1275,18 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .manage-action.danger:hover:not(:disabled) {
-  background: var(--error-soft, rgba(239, 68, 68, 0.08));
+  background: var(--error-soft);
 }
 
 .manage-action.done {
   margin-left: auto;
   border-color: transparent;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: #fff;
 }
 
 .manage-action.done:hover {
-  background: var(--primary-hover, var(--primary-color));
+  background: var(--primary-hover, var(--primary-fill));
 }
 
 .select-all-check.partial {
@@ -1297,7 +1297,7 @@ function getSourceStatusText(file: FileInfo): string {
   width: 8px;
   height: 2px;
   border-radius: 1px;
-  background: var(--primary-color);
+  background: var(--primary-fill);
 }
 
 .naming-banner {
@@ -1307,14 +1307,14 @@ function getSourceStatusText(file: FileInfo): string {
   margin: 4px 12px 2px;
   padding: 6px 4px 6px 10px;
   border-radius: var(--radius-md);
-  background: var(--warning-soft, #fef7e0);
+  background: var(--warning-soft);
   font-size: 12.5px;
   color: var(--text-secondary);
 }
 
 .naming-banner-icon {
   flex: none;
-  color: var(--warning-color, #b06000);
+  color: var(--warning-color);
 }
 
 .naming-banner-text {
@@ -1356,7 +1356,7 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .naming-banner-close:hover {
-  background: rgba(0, 0, 0, 0.06);
+  background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
 }
 
 .naming-banner-action:focus-visible,
@@ -1401,7 +1401,7 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .stopped-summary {
-  background: var(--warning-soft, #fef7e0);
+  background: var(--warning-soft);
 }
 
 .processing-stop-all.restart-all,
@@ -1418,13 +1418,16 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .processing-stop-all:hover {
-  background: var(--error-soft, rgba(239, 68, 68, 0.1));
+  background: var(--error-soft);
 }
 
 .source-status-reason {
-  margin-left: 6px;
-  color: var(--text-tertiary);
-  white-space: nowrap;
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .source-right {
@@ -1458,7 +1461,7 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .source-checkbox:hover::before {
-  background: rgba(0, 0, 0, 0.04);
+  background: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.05));
 }
 
 .source-checkbox:hover {
@@ -1466,12 +1469,12 @@ function getSourceStatusText(file: FileInfo): string {
 }
 
 .source-checkbox.checked {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
 
 .source-checkbox.checked:hover::before {
-  background: rgba(0, 0, 0, 0.06);
+  background: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
 }
 </style>

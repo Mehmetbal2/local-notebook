@@ -50,7 +50,7 @@ const emit = defineEmits<{
 
 .inline-citation:hover,
 .inline-citation.active {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: #fff;
 }
 </style>

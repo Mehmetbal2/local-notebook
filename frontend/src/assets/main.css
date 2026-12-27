@@ -1,55 +1,64 @@
 /* ============================================================
    Local Notebook — design system
    Tokens first; every component reads from these variables.
+   light-dark(a, b): a in the light theme, b in the dark one. The theme is chosen by
+   `color-scheme` below (services/theme.ts sets data-theme on <html>).
    ============================================================ */
 :root {
   /* Brand */
-  --primary-color: #0b57d0;
-  --primary-hover: #0842a0;
-  --primary-light: rgba(11, 87, 208, 0.1);
-  --primary-soft: #d3e3fd;
-  --on-primary-soft: #041e49;
-  --accent-color: #4285f4;
+  --primary-color: light-dark(#0b57d0, #a3c4ff);
+  --primary-hover: light-dark(#0842a0, #c2d8ff);
+  --primary-light: light-dark(rgba(11, 87, 208, 0.1), rgba(138, 180, 255, 0.16));
+  --primary-soft: light-dark(#d3e3fd, #2b4472);
+  --on-primary-soft: light-dark(#041e49, #dbe8ff);
+  --accent-color: light-dark(#4285f4, #8ab4f8);
+
+  /* Fills behind white text; the colours above are for text and lines */
+  --primary-fill: light-dark(#0b57d0, #2a63c9);
+  --primary-fill-hover: light-dark(#0842a0, #3c74d9);
+  --error-fill: light-dark(#d93025, #c23a30);
+  --success-fill: light-dark(#188038, #2a7f46);
+  --warning-fill: light-dark(#b06000, #a8691c);
 
   /* Surfaces */
-  --bg-main: #edf1f9;
-  --bg-page: #edf1f9;
-  --bg-white: #ffffff;
-  --bg-sidebar: #f8fafd;
-  --bg-secondary: #f5f7fb;
-  --bg-tertiary: #e9eef6;
-  --bg-hover: #eef2f9;
-  --hover-bg: #eef2f9;
-  --bg-active: #dfe8f7;
-  --bg-inverse: #1f1f1f;
+  --bg-main: light-dark(#edf1f9, #131417);
+  --bg-page: light-dark(#edf1f9, #131417);
+  --bg-white: light-dark(#ffffff, #1e1f24);
+  --bg-sidebar: light-dark(#f8fafd, #1a1b1f);
+  --bg-secondary: light-dark(#f5f7fb, #24262c);
+  --bg-tertiary: light-dark(#e9eef6, #2a2d34);
+  --bg-hover: light-dark(#eef2f9, #2a2d34);
+  --hover-bg: light-dark(#eef2f9, #2a2d34);
+  --bg-active: light-dark(#dfe8f7, #333a48);
+  --bg-inverse: light-dark(#1f1f1f, #454a55);
 
   /* Text */
-  --text-primary: #1f1f1f;
-  --text-secondary: #444746;
-  --text-tertiary: #6b7075;
-  --text-disabled: #a3a8ae;
+  --text-primary: light-dark(#1f1f1f, #e4e6ea);
+  --text-secondary: light-dark(#444746, #bfc3ca);
+  --text-tertiary: light-dark(#6b7075, #969ba5);
+  --text-disabled: light-dark(#a3a8ae, #666b75);
   --text-on-inverse: #ffffff;
 
   /* Lines */
-  --border-color: #dde3ea;
-  --border-light: #e9eef6;
-  --border-strong: #c4c7c5;
+  --border-color: light-dark(#dde3ea, #363a43);
+  --border-light: light-dark(#e9eef6, #2c2f37);
+  --border-strong: light-dark(#c4c7c5, #565b66);
 
   /* Status */
-  --error-color: #d93025;
-  --error-soft: #fce8e6;
-  --success-color: #188038;
-  --success-soft: #e6f4ea;
-  --warning-color: #b06000;
-  --warning-soft: #fef7e0;
-  --info-color: #0b57d0;
-  --info-soft: #e8f0fe;
+  --error-color: light-dark(#d93025, #ff9d92);
+  --error-soft: light-dark(#fce8e6, #45231f);
+  --success-color: light-dark(#188038, #7fd79b);
+  --success-soft: light-dark(#e6f4ea, #1d3a28);
+  --warning-color: light-dark(#b06000, #f5bd6b);
+  --warning-soft: light-dark(#fef7e0, #3e2f14);
+  --info-color: light-dark(#0b57d0, #a3c4ff);
+  --info-soft: light-dark(#e8f0fe, #233354);
 
   /* Elevation */
-  --shadow-sm: 0 1px 2px rgba(31, 41, 55, 0.06), 0 1px 3px rgba(31, 41, 55, 0.04);
-  --shadow-md: 0 2px 6px rgba(31, 41, 55, 0.06), 0 6px 16px rgba(31, 41, 55, 0.08);
-  --shadow-lg: 0 8px 24px rgba(31, 41, 55, 0.12), 0 24px 48px rgba(31, 41, 55, 0.1);
-  --focus-ring: 0 0 0 3px rgba(11, 87, 208, 0.24);
+  --shadow-sm: 0 1px 2px light-dark(rgba(31, 41, 55, 0.06), rgba(0, 0, 0, 0.3)), 0 1px 3px light-dark(rgba(31, 41, 55, 0.04), rgba(0, 0, 0, 0.2));
+  --shadow-md: 0 2px 6px light-dark(rgba(31, 41, 55, 0.06), rgba(0, 0, 0, 0.3)), 0 6px 16px light-dark(rgba(31, 41, 55, 0.08), rgba(0, 0, 0, 0.35));
+  --shadow-lg: 0 8px 24px light-dark(rgba(31, 41, 55, 0.12), rgba(0, 0, 0, 0.45)), 0 24px 48px light-dark(rgba(31, 41, 55, 0.1), rgba(0, 0, 0, 0.4));
+  --focus-ring: 0 0 0 3px light-dark(rgba(11, 87, 208, 0.24), rgba(138, 180, 255, 0.35));
 
   /* Shape */
   --radius-xs: 6px;
@@ -75,6 +84,14 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
 
   color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+:root[data-theme='system'] {
+  color-scheme: light dark;
 }
 
 *,
@@ -113,6 +130,11 @@ h1, h2, h3, h4 {
   letter-spacing: -0.01em;
 }
 
+/* Fields without a colour of their own: the browser's dark default is a flat grey. */
+:where(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'])) {
+  background-color: var(--bg-white);
+}
+
 ::selection {
   background: var(--primary-soft);
   color: var(--on-primary-soft);
@@ -134,7 +156,7 @@ h1, h2, h3, h4 {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #c9ced6;
+  background: light-dark(#c9ced6, #2f333a);
   border-radius: 8px;
   border: 2px solid transparent;
   background-clip: content-box;
@@ -248,7 +270,7 @@ textarea:focus-visible {
 }
 
 .btn-tonal:hover:not(:disabled) {
-  background: #c2d7fb;
+  background: light-dark(#c2d7fb, #20314e);
 }
 
 .btn-outline {
@@ -301,7 +323,7 @@ textarea:focus-visible {
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  background: linear-gradient(90deg, transparent, light-dark(rgba(255, 255, 255, 0.65), rgba(30, 31, 36, 0.65)), transparent);
   animation: skeleton-sweep 1.4s var(--ease-standard) infinite;
 }
 
@@ -361,14 +383,14 @@ textarea:focus-visible {
   }
 }
 
-.icon-cream { color: #b8860b; }
-.icon-green { color: #059669; }
-.icon-purple { color: #9333ea; }
-.icon-olive { color: #65a30d; }
-.icon-pink { color: #e11d48; }
-.icon-cyan { color: #0891b2; }
-.icon-brown { color: #a855f7; }
-.icon-teal { color: #14b8a6; }
+.icon-cream { color: light-dark(#b8860b, #e8b551); }
+.icon-green { color: light-dark(#059669, #64d7a6); }
+.icon-purple { color: light-dark(#9333ea, #ccabfd); }
+.icon-olive { color: light-dark(#65a30d, #9fcf75); }
+.icon-pink { color: light-dark(#e11d48, #fda0a3); }
+.icon-cyan { color: light-dark(#0891b2, #60cef1); }
+.icon-brown { color: light-dark(#a855f7, #cfa9fe); }
+.icon-teal { color: light-dark(#14b8a6, #4ad7c4); }
 
 
 .panel-diff-btn {
@@ -381,13 +403,13 @@ textarea:focus-visible {
   background: transparent;
   border-radius: 6px;
   cursor: pointer;
-  color: #6b7280;
+  color: light-dark(#6b7280, #9da4b3);
   transition: all 0.2s;
 }
 
 .panel-diff-btn:hover {
-  background: #eff6ff;
-  color: #3b82f6;
+  background: light-dark(#eff6ff, #252b31);
+  color: light-dark(#3b82f6, #98bfff);
 }
 
 .panel-diff-btn.active {
@@ -397,16 +419,16 @@ textarea:focus-visible {
 
 
 .diff-delete {
-  background-color: #fee2e2;
-  color: #991b1b;
+  background-color: light-dark(#fee2e2, #3b2627);
+  color: light-dark(#991b1b, #fda197);
   text-decoration: line-through;
   padding: 1px 2px;
   border-radius: 2px;
 }
 
 .diff-insert {
-  background-color: #dcfce7;
-  color: #166534;
+  background-color: light-dark(#dcfce7, #153121);
+  color: light-dark(#166534, #88d29a);
   padding: 1px 2px;
   border-radius: 2px;
 }
@@ -434,8 +456,8 @@ textarea:focus-visible {
   padding: 0 3px;
   font-size: 10px;
   font-weight: 500;
-  color: #6b7280;
-  background: #e5e7eb;
+  color: light-dark(#6b7280, #9da4b3);
+  background: light-dark(#e5e7eb, #2c2d30);
   border-radius: 7px;
   vertical-align: middle;
   margin: 0 1px;

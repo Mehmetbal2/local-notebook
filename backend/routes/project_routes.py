@@ -231,3 +231,9 @@ async def delete_project(
     await _delete_project_rows(db, project_id, project)
     await db.commit()
     await _delete_project_upload_dir(project_id)
+    try:
+        from services import keyword_search
+
+        await asyncio.to_thread(keyword_search.prune)
+    except Exception:
+        logger.warning("Could not clean the keyword index after deleting a project", exc_info=True)

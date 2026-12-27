@@ -51,6 +51,8 @@ const typeClass = computed(() => `toast-${props.type}`)
   z-index: 10001;
   font-size: 14px;
   line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   color: var(--text-on-inverse);
 }
 

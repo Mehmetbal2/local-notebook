@@ -393,11 +393,11 @@ defineExpose({
 
 .view-toggle-btn:hover {
   color: var(--text-primary);
-  background: rgba(0, 0, 0, 0.04);
+  background: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.05));
 }
 
 .view-toggle-btn.active {
-  background: white;
+  background: var(--bg-white);
   color: var(--primary-color);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
@@ -410,9 +410,9 @@ defineExpose({
 
 .source-guide-card {
   margin: 12px 16px;
-  border: 1.5px dashed rgba(0, 0, 0, 0.12);
+  border: 1.5px dashed light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.17));
   border-radius: 16px;
-  background: linear-gradient(135deg, rgba(249, 250, 251, 0.8) 0%, rgba(243, 244, 246, 0.6) 100%);
+  background: linear-gradient(135deg, light-dark(rgba(249, 250, 251, 0.8), rgba(30, 31, 36, 0.8)) 0%, light-dark(rgba(243, 244, 246, 0.6), rgba(42, 42, 44, 0.6)) 100%);
   overflow: hidden;
 }
 
@@ -458,7 +458,7 @@ defineExpose({
 }
 
 .source-guide-toggle:hover {
-  background: rgba(0, 0, 0, 0.08);
+  background: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
   color: var(--text-secondary);
 }
 
@@ -474,7 +474,7 @@ defineExpose({
 }
 
 .source-guide-content :deep(strong) {
-  color: #1a5c5c;
+  color: light-dark(#1a5c5c, #8ccbca);
   font-weight: 600;
 }
 
@@ -529,7 +529,7 @@ defineExpose({
   align-items: center;
   gap: 12px;
   padding: 8px 16px;
-  background: rgba(255, 255, 255, 0.95);
+  background: light-dark(rgba(255, 255, 255, 0.95), rgba(30, 31, 36, 0.95));
   border: 1px solid var(--border-color);
   border-radius: 20px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
@@ -588,7 +588,7 @@ defineExpose({
 }
 
 .page-nav-float .jump-btn:hover {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   border-color: var(--primary-color);
 }

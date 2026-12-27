@@ -1,4 +1,5 @@
 import io
+import logging
 import os
 import re
 import wave
@@ -6,7 +7,10 @@ from pathlib import Path
 from typing import Optional
 
 import httpx
+from utils.errors import UserFacingError, service_error, service_error_text
 from utils.i18n import msg as ui_msg
+
+logger = logging.getLogger("tts_client")
 
 _CITATION_RE = re.compile(r"\[citation_[^\]]+\]")
 _FENCED_CODE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
@@ -203,7 +207,7 @@ def _merge_audio_chunks(chunks: list[bytes], content_type: str = "") -> tuple[by
     """Merge synthesized audio chunks and return (bytes, extension, mime_type)."""
     non_empty = [c for c in chunks if c]
     if not non_empty:
-        raise RuntimeError(ui_msg("tts_empty_response"))
+        raise UserFacingError(ui_msg("tts_empty_response"))
 
     ctype = (content_type or "").split(";")[0].strip().lower()
     first = non_empty[0]
@@ -287,11 +291,20 @@ class TTSClient:
         content_type = ""
         for idx, chunk in enumerate(chunks, start=1):
             payload = {"model": self.model, "input": chunk, "voice": voice}
-            resp = await client.post(self.speech_url, headers=headers, json=payload)
+            try:
+                resp = await client.post(self.speech_url, headers=headers, json=payload)
+            except httpx.HTTPError as exc:
+                logger.warning("TTS request failed: %s: %s", type(exc).__name__, exc)
+                raise service_error("tts", exc) from exc
             if resp.status_code != 200 or not resp.content:
                 where = f"{label}, " if label else ""
-                raise RuntimeError(
-                    ui_msg("tts_chunk_error", where=where, index=idx, total=len(chunks), error=_extract_error_message(resp))
+                logger.warning("TTS returned HTTP %d: %s", resp.status_code, _extract_error_message(resp))
+                reason = (
+                    ui_msg("tts_empty_response") if resp.status_code == 200
+                    else service_error_text("tts", status=resp.status_code)
+                )
+                raise UserFacingError(
+                    ui_msg("tts_chunk_error", where=where, index=idx, total=len(chunks), error=reason)
                 )
             content_type = resp.headers.get("content-type", content_type)
             audio_chunks.append(resp.content)
@@ -318,7 +331,7 @@ class TTSClient:
                 content_type = ctype or content_type
                 spoken += 1
         if spoken == 0:
-            raise RuntimeError(ui_msg("tts_no_dialogue"))
+            raise UserFacingError(ui_msg("tts_no_dialogue"))
         return _merge_audio_chunks(all_chunks, content_type)
 
     async def synthesize_dialogue_to_file(
@@ -345,7 +358,7 @@ class TTSClient:
     async def synthesize(self, text: str, max_chars_per_chunk: int = 3500) -> tuple[bytes, str, str]:
         chunks = _split_text_for_tts(text, max_chars=max_chars_per_chunk)
         if not chunks:
-            raise RuntimeError(ui_msg("tts_no_text"))
+            raise UserFacingError(ui_msg("tts_no_text"))
 
         async with httpx.AsyncClient(timeout=httpx.Timeout(float(self.timeout), connect=15.0)) as client:
             audio_chunks, content_type = await self._post_chunks(client, chunks, self.voice)

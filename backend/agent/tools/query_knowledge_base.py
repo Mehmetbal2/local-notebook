@@ -1,14 +1,15 @@
 import asyncio
 import json
 import logging
-import os
 import sqlite3
+from contextlib import closing
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
 from kosong.tooling import CallableTool2, ToolOk, ToolError, ToolReturnValue
 from agent.tools.image_location import get_pdf_image_location
+from utils.errors import user_error_message
 
 logger = logging.getLogger("tool.query_kb")
 
@@ -32,7 +33,7 @@ class CitationState:
 
 class QueryKBParams(BaseModel):
     query: str = Field(description="Search query describing the information you want to find.")
-    num: int = Field(default=8, description="Number of results to return. Default is 8.")
+    num: int = Field(default=8, description="Number of results to return (1-20). Default is 8.")
     file_names: Optional[list[str]] = Field(
         default=None,
         description=(
@@ -44,6 +45,11 @@ class QueryKBParams(BaseModel):
         default=True,
         description="Whether to search images as well. Default is True.",
     )
+
+    @field_validator("num", mode="after")
+    @classmethod
+    def limit_num(cls, v: int) -> int:
+        return min(20, max(1, v))
 
     @field_validator("file_names", mode="before")
     @classmethod
@@ -62,7 +68,8 @@ class QueryKBParams(BaseModel):
 class QueryKnowledgeBaseTool(CallableTool2[QueryKBParams]):
     name: str = "query_knowledge_base"
     description: str = (
-        "Run semantic search over the knowledge base and return relevant text "
+        "Search the knowledge base by meaning and by keywords (exact names, terms and numbers "
+        "are matched too) and return relevant text "
         "summaries, image summaries, and citation markers. All factual content "
         "must be grounded in this tool's results and cited with `[citation_X]`."
     )
@@ -103,31 +110,9 @@ class QueryKnowledgeBaseTool(CallableTool2[QueryKBParams]):
             else:
                 file_ids = resolved_ids
 
-        from services.embedding_service import embed_single
-        from services.vector_service import search, search_images
-
-        try:
-            q_vector = await embed_single(query)
-        except RuntimeError as e:
-            return ToolError(message=f"Embedding service is unavailable: {e}")
-
-        text_hits = await asyncio.to_thread(
-            search,
-            project_id=state.project_id,
-            query_vector=q_vector,
-            file_ids=file_ids or None,
-            top_k=num,
-        )
-
-        image_hits = []
-        if include_images:
-            image_hits = await asyncio.to_thread(
-                search_images,
-                project_id=state.project_id,
-                query_vector=q_vector,
-                file_ids=file_ids or None,
-                top_k=max(3, num // 2),
-            )
+        text_hits, image_hits, problem = await self._find(query, num, include_images, file_ids or None)
+        if problem and not text_hits:
+            return ToolError(message=problem)
 
         if not text_hits and not image_hits:
             return ToolOk(output=json.dumps([{"message": "No relevant content found"}], ensure_ascii=False))
@@ -162,10 +147,97 @@ class QueryKnowledgeBaseTool(CallableTool2[QueryKBParams]):
                 "full `[citation_X]` format, and unsupported content must not be fabricated."
             )
         })
+        if problem:
+            results.append({"_note": f"{problem} Only keyword matches are listed; try other words if they do not fit."})
 
         output = json.dumps(results, ensure_ascii=False)
         logger.info(f"[query_kb] query={query!r} text_hits={len(text_hits)} image_hits={len(image_hits)} citations_total={state.citation_counter}")
         return ToolOk(output=output)
+
+    async def _find(
+        self, query: str, num: int, include_images: bool, file_ids: Optional[list[str]]
+    ) -> tuple[list[dict], list[dict], str]:
+        """(text hits, image hits, problem): meaning-based and keyword search, merged.
+
+        When the embedding service is down the keyword matches are still returned, with the problem.
+        """
+        from services import keyword_search, vector_service
+        from services.embedding_service import embed_single
+
+        project_id = self.state.project_id
+        problem = ""
+
+        async def by_meaning() -> tuple[list[dict], list[dict]]:
+            vector = await embed_single(query)
+            texts = await asyncio.to_thread(vector_service.search, project_id, vector, file_ids, max(num, 12))
+            images = (
+                await asyncio.to_thread(vector_service.search_images, project_id, vector, file_ids, max(3, num // 2))
+                if include_images else []
+            )
+            return texts, images
+
+        meaning, keywords = await asyncio.gather(
+            by_meaning(),
+            asyncio.to_thread(keyword_search.search, project_id, query, file_ids),
+            return_exceptions=True,
+        )
+        for outcome in (meaning, keywords):
+            if isinstance(outcome, BaseException) and not isinstance(outcome, Exception):
+                raise outcome  # cancelled
+        if isinstance(keywords, Exception):
+            logger.warning("Keyword search failed; using vector search only", exc_info=keywords)
+            keywords = []
+        vector_hits: list[dict] = []
+        image_hits: list[dict] = []
+        if isinstance(meaning, Exception):
+            logger.warning("Vector search failed", exc_info=meaning)
+            problem = user_error_message(meaning)
+        else:
+            vector_hits, image_hits = meaning
+
+        by_id = {hit["segment_id"]: hit for hit in vector_hits}
+        ranked = keyword_search.fuse(list(by_id), keywords, num)
+        saved = await asyncio.to_thread(self._load_segments, ranked)
+        # The database knows the current text and file name (a source may have been renamed or deleted).
+        text_hits = [saved[i] for i in ranked if i in saved] if saved is not None else [
+            by_id[i] for i in ranked if i in by_id
+        ]
+        return text_hits, image_hits, problem
+
+    @staticmethod
+    def _load_segments(segment_ids: list[str]) -> Optional[dict[str, dict]]:
+        """The passages with their file's current name and type; None when the database cannot be read."""
+        from paths import get_sqlite_db_path
+
+        if not segment_ids:
+            return {}
+        try:
+            with closing(sqlite3.connect(get_sqlite_db_path(), timeout=10)) as conn:
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute(
+                    "SELECT s.id, s.file_id, s.segment_index, s.content, s.summary, s.block_ids, "
+                    "f.file_name, f.file_type FROM segments s JOIN files f ON f.id = s.file_id "
+                    f"WHERE s.id IN ({','.join('?' * len(segment_ids))})",
+                    segment_ids,
+                ).fetchall()
+                hits = {}
+                for row in rows:
+                    hits[row["id"]] = {
+                        "segment_id": row["id"],
+                        "file_id": row["file_id"],
+                        "file_name": row["file_name"],
+                        "segment_index": row["segment_index"],
+                        "content": row["content"] or "",
+                        "summary": row["summary"] or "",
+                        "audio_meta": (
+                            QueryKnowledgeBaseTool._audio_meta(conn, row["file_id"], row["block_ids"])
+                            if (row["file_type"] or "").lower() in {"wav", "mp3", "m4a"} else {}
+                        ),
+                    }
+                return hits
+        except sqlite3.Error:
+            logger.exception("Could not load passages from the database")
+            return None
 
     @staticmethod
     def _resolve_file_ids_by_name(project_id: str, file_names: list[str]) -> list[str]:
@@ -191,7 +263,7 @@ class QueryKnowledgeBaseTool(CallableTool2[QueryKBParams]):
             file_name = hit.get("file_name", "")
             content = hit.get("content", "")
             summary = hit.get("summary") or (content[:150] + "..." if len(content) > 150 else content)
-            audio_meta = QueryKnowledgeBaseTool._get_audio_segment_meta(segment_id)
+            audio_meta = hit.get("audio_meta") or {}
 
             if segment_id in state.segment_to_citation:
                 existing_id = state.segment_to_citation[segment_id]
@@ -236,31 +308,15 @@ class QueryKnowledgeBaseTool(CallableTool2[QueryKBParams]):
         return results
 
     @staticmethod
-    def _get_audio_segment_meta(segment_id: str) -> dict:
-        from paths import get_sqlite_db_path
-        db_path = get_sqlite_db_path()
-
-        conn = None
+    def _audio_meta(conn: sqlite3.Connection, file_id: str, block_ids_json: Optional[str]) -> dict:
+        """Where in the recording a passage is spoken."""
         try:
-            conn = sqlite3.connect(db_path)
-            conn.row_factory = sqlite3.Row
-            seg_row = conn.execute(
-                "SELECT s.file_id, s.block_ids, f.file_type "
-                "FROM segments s JOIN files f ON s.file_id = f.id "
-                "WHERE s.id = ? LIMIT 1",
-                (segment_id,),
-            ).fetchone()
-            if not seg_row or (seg_row["file_type"] or "").lower() not in {"wav", "mp3", "m4a"}:
-                return {}
-
-            block_ids = json.loads(seg_row["block_ids"]) if seg_row["block_ids"] else []
+            block_ids = json.loads(block_ids_json) if block_ids_json else []
             if not block_ids:
                 return {}
-
-            placeholders = ",".join("?" for _ in block_ids)
             rows = conn.execute(
-                f"SELECT extra FROM blocks WHERE file_id = ? AND block_id IN ({placeholders})",
-                [seg_row["file_id"], *block_ids],
+                f"SELECT extra FROM blocks WHERE file_id = ? AND block_id IN ({','.join('?' * len(block_ids))})",
+                [file_id, *block_ids],
             ).fetchall()
 
             starts = []
@@ -295,11 +351,8 @@ class QueryKnowledgeBaseTool(CallableTool2[QueryKBParams]):
                 "time_range": QueryKnowledgeBaseTool._format_audio_time_range(start_ms, end_ms),
                 "speaker_count": len(speakers),
             }
-        except Exception:
+        except (sqlite3.Error, ValueError, TypeError):
             return {}
-        finally:
-            if conn is not None:
-                conn.close()
 
     @staticmethod
     def _int_or_none(value) -> int | None:

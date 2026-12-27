@@ -29,7 +29,7 @@ httpx==0.28.1
 
 # ── File I/O ──────────────────────────────────────────────────────────────────
 aiofiles==24.1.0
-pypdf>=6.21.4,<7
+pypdf>=6.21.4,<8
 pymupdf>=1.26.4
 python-docx==1.2.0
 pypandoc-binary==1.14     # ships a prebuilt pandoc binary, so no apt package is needed in the container

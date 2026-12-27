@@ -71,7 +71,7 @@ function speakerLabel(speaker: DialogueTurn['speaker']): string {
   z-index: 2;
   padding: 14px 16px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, #fde7f1 0%, #e8f0fe 100%);
+  background: linear-gradient(135deg, light-dark(#fde7f1, #37262e) 0%, light-dark(#e8f0fe, #252c36) 100%);
   box-shadow: var(--shadow-sm);
 }
 
@@ -125,7 +125,7 @@ function speakerLabel(speaker: DialogueTurn['speaker']): string {
 }
 
 .podcast-download:hover {
-  background: rgba(255, 255, 255, 0.7);
+  background: light-dark(rgba(255, 255, 255, 0.7), rgba(30, 31, 36, 0.7));
   color: var(--text-primary);
 }
 
@@ -191,7 +191,7 @@ function speakerLabel(speaker: DialogueTurn['speaker']): string {
 
 .is-guest .podcast-bubble {
   border-top-right-radius: 6px;
-  background: #fdecf0;
+  background: light-dark(#fdecf0, #34272a);
 }
 
 .podcast-speaker {
@@ -201,10 +201,10 @@ function speakerLabel(speaker: DialogueTurn['speaker']): string {
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: #0b57d0;
+  color: light-dark(#0b57d0, #99bfff);
 }
 
 .is-guest .podcast-speaker {
-  color: #be123c;
+  color: light-dark(#be123c, #fda0a4);
 }
 </style>

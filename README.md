@@ -27,7 +27,7 @@
 - **Her iddia kaynağına bağlı.** Yanıtlardaki numaralı atıflar kaynağı açar ve ilgili paragrafı vurgular; PDF'lerde sayfa ve blok konumuna, ses kayıtlarında zaman damgasına gider.
 - **Verileriniz sizde.** Arka uç, arayüz, SQLite veritabanı, vektör deposu (Milvus Lite) ve yüklenen dosyalar bilgisayarınızda çalışır. Dil modeli olarak bulut API'si ya da Ollama, vLLM gibi yerel bir sunucu kullanabilirsiniz.
 - **Uzun ve çok dilli belgeler için.** Yüzlerce sayfalık metinler parçalanır, özetlenir ve çok dilli bge-m3 gömme modeliyle indekslenir. Aramalar büyük-küçük harf, aksan ve harekeden bağımsızdır: "maverdi" yazınca "Mâverdî" bulunur, Arapça metinler harekeli ya da harekesiz eşleşir.
-- **Türkçe arayüz.** Arayüz Türkçe, İngilizce ve Çince kullanılabilir; çıktıların dili ayrıca seçilebilir.
+- **Türkçe arayüz.** Arayüz Türkçe, İngilizce ve Çince kullanılabilir; çıktıların dili ayrıca seçilebilir. Açık ve koyu görünüm vardır; telefon ve tablet ekranına uyum sağlar.
 
 ## Özellikler
 
@@ -47,7 +47,9 @@
 </p>
 
 ### Sohbet ve çıktılar
-- Seçili kaynaklarla veya web aramasıyla sohbet; durdurulan yanıtlar da kaydedilir. Sohbet başlıkları otomatik üretilir.
+- Seçili kaynaklarla veya web aramasıyla sohbet; durdurulan ya da hata veren yanıtlar da kaydedilir ve tek tıkla yeniden denenir. Sohbet başlıkları otomatik üretilir.
+- Kaynaklar hem anlamca hem kelimeyle aranır; özel adlar, terimler ve sayılar da bulunur.
+- Uzun sohbetler modelin okuyabildiği uzunluğa göre kendiliğinden kısaltılır; küçük pencereli yerel modellerle de çalışır.
 - **Öğrenme araçları:** çalışma rehberi, bilgi kartları, sınav, sık sorulan sorular, zihin haritası, zaman çizelgesi.
 - **Analiz araçları:** içerik özeti, brifing belgesi, podcast sohbeti, sesli genel bakış, karşılaştırmalı analiz, kendi talimatınızla özel hızlı araç.
 - **Kapsamlı raporlar:** çok adımlı iş akışlarıyla uzun, bölümlü ve atıflı raporlar.
@@ -87,7 +89,7 @@ python3 -m venv .venv
 mkdir -p .node/bin && ln -sf "$(command -v node)" .node/bin/node
 (cd frontend && npm ci)
 
-# İlk başlatma (arayüz derlenir)
+# İlk başlatma (arayüz derlenir; sonraki açılışlarda yalnızca kod değiştiyse yeniden derlenir)
 ./start.sh up -d --build
 ```
 
@@ -120,6 +122,7 @@ Tüm veriler `LOCAL_NOTEBOOK_DATA_DIR` klasöründe durur (varsayılan `./local-
 local-notebook-data/
 ├── local_notebook.db      # SQLite (WAL): kullanıcılar, projeler, sohbetler, ayarlar
 ├── milvus.db/             # Milvus Lite vektör deposu
+├── keyword_index.db       # kelime dizini (silinirse kendiliğinden yeniden kurulur)
 ├── uploads/               # yüklenen kaynaklar
 ├── models/                # yerel modeller (ör. bge-m3)
 ├── backups/               # geri yükleme öncesi güvenlik kopyaları
@@ -150,8 +153,11 @@ Uygulamanın tüm işlevlerini, iç işleyişini, sınırlarını ve şartların
 # Arka uç testleri
 cd backend && ../.venv/bin/python -m unittest discover -s tests
 
-# Arayüz: tip denetimi ve derleme
-cd frontend && npx vue-tsc -b && npx vite build
+# Arayüz: testler, tip denetimi ve derleme
+cd frontend && npm test && npm run build
+
+# Kaynak kodu değiştikçe yenilenen arayüz
+FRONTEND_DEV=1 ./start.sh restart
 ```
 
 Her push ve pull request'te testler GitHub Actions ile çalışır.

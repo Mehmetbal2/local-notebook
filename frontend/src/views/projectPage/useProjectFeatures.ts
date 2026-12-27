@@ -1,6 +1,5 @@
 import { computed, reactive, ref, type ComputedRef, type Ref } from 'vue'
-import type { ImageFile } from '@/components/common/ImageGenerationModal.vue'
-import type { VideoFile, VideoGenerationConfig, VideoGenerationMode } from '@/components/common/VideoGenerationModal.vue'
+import { isLocalMessageId } from '@/utils/messageIds'
 import {
   createNote,
   deleteFeature,
@@ -13,11 +12,8 @@ import {
   type FeatureListItem,
 } from '@/services/api'
 import type { Feature, FileInfo, Message } from '@/types'
-import {
-  IMAGE_GENERATION_FILE_TYPES,
-  VIDEO_GENERATION_FILE_TYPES,
-} from './fileHelpers'
-import { IMAGE_GENERATION_TYPES, TOOL_TYPES, VIDEO_GENERATION_TYPES } from './toolTypes'
+import { TOOL_TYPES } from './toolTypes'
+import { requestErrorMessage } from '@/utils/requestError'
 import { t } from '@/i18n'
 
 type ToastType = 'success' | 'error' | 'info' | 'warning'
@@ -25,7 +21,6 @@ type ToolConfig = typeof TOOL_TYPES[0]
 
 interface UseProjectFeaturesOptions {
   projectId: string
-  files: Ref<FileInfo[]>
   readyFiles: ComputedRef<FileInfo[]>
   hasReadyFiles: ComputedRef<boolean>
   rightPanelWidth: Ref<number>
@@ -44,7 +39,6 @@ function isOutdatedServerError(error: unknown): boolean {
 
 export function useProjectFeatures({
   projectId,
-  files,
   readyFiles,
   hasReadyFiles,
   rightPanelWidth,
@@ -74,38 +68,6 @@ export function useProjectFeatures({
     hidePrompt: false
   })
 
-  const imageGenerationModal = reactive({
-    visible: false,
-    mode: 'text_to_image' as 'text_to_image' | 'reference_to_image'
-  })
-
-  const imageFilesForGeneration = computed<ImageFile[]>(() =>
-    files.value
-      .filter(f => f.status === 'ready' && IMAGE_GENERATION_FILE_TYPES.includes(f.file_type?.toLowerCase() || ''))
-      .map(f => ({
-        id: f.id,
-        file_name: f.file_name,
-        file_type: f.file_type,
-        status: f.status
-      }))
-  )
-
-  const videoGenerationModal = reactive({
-    visible: false,
-    mode: 'text_to_video' as VideoGenerationMode
-  })
-
-  const videoFilesForGeneration = computed<VideoFile[]>(() =>
-    files.value
-      .filter(f => f.status === 'ready' && VIDEO_GENERATION_FILE_TYPES.includes(f.file_type?.toLowerCase() || ''))
-      .map(f => ({
-        id: f.id,
-        file_name: f.file_name,
-        file_type: f.file_type,
-        status: f.status
-      }))
-  )
-
   const noteEditor = reactive({
     visible: false,
     saving: false,
@@ -119,8 +81,7 @@ export function useProjectFeatures({
   /** Saves a chat answer, with its citations, as a note in the results list. */
   async function saveMessageAsNote(message: Message) {
     if (!message.id || savingNoteMessageIds.value.has(message.id)) return
-    // Messages still waiting for their server id carry a numeric timestamp id.
-    if (/^\d+$/.test(message.id) || message.pending_id_sync) {
+    if (isLocalMessageId(message.id)) {
       showToast(t('ui.networkSyncingTryLater'), 'warning')
       return
     }
@@ -221,6 +182,7 @@ export function useProjectFeatures({
       }
     } catch (error) {
       console.error('Failed to load features:', error)
+      showToast(requestErrorMessage(error, t('ui.resultsLoadFailed')), 'error', 5000)
     }
   }
 
@@ -266,7 +228,7 @@ export function useProjectFeatures({
             }
           }
 
-          if (statusInfo.status === 'completed' || statusInfo.status === 'failed') {
+          if (statusInfo.status !== 'pending' && statusInfo.status !== 'processing') {
             pollingFeatureIds.value.delete(featureId)
             hasCompleted = true
           }
@@ -303,18 +265,6 @@ export function useProjectFeatures({
   function openToolConfig(tool: ToolConfig) {
     if (!hasReadyFiles.value) return
 
-    if (IMAGE_GENERATION_TYPES.includes(tool.type)) {
-      imageGenerationModal.mode = tool.type as 'text_to_image' | 'reference_to_image'
-      imageGenerationModal.visible = true
-      return
-    }
-
-    if (VIDEO_GENERATION_TYPES.includes(tool.type)) {
-      videoGenerationModal.mode = tool.type as VideoGenerationMode
-      videoGenerationModal.visible = true
-      return
-    }
-
     toolConfigModal.toolType = tool.type
     toolConfigModal.toolTitle = t(tool.titleKey)
     toolConfigModal.description = tool.descriptionKey ? t(tool.descriptionKey) : t(tool.tooltipKey)
@@ -342,80 +292,6 @@ export function useProjectFeatures({
   async function handleToolConfigConfirm(toolType: string, title: string, prompt: string, fileIds: string[]) {
     closeToolConfig()
     await handleToolClick(toolType, prompt, fileIds, title)
-  }
-
-  function closeImageGenerationModal() {
-    imageGenerationModal.visible = false
-  }
-
-  async function handleImageGenerationConfirm(config: { prompt: string; fileIds: string[]; aspectRatio: string }) {
-    const toolType = imageGenerationModal.mode
-    closeImageGenerationModal()
-
-    try {
-      const { feature_id } = await generateFeature(projectId, toolType, {
-        prompt: config.prompt,
-        file_ids: config.fileIds,
-        aspect_ratio: config.aspectRatio
-      })
-
-      const toolConfig = TOOL_TYPES.find(t => t.type === toolType)
-      features.value.unshift({
-        id: feature_id,
-        feature_type: toolType,
-        display_name: toolConfig ? t(toolConfig.titleKey) : toolType,
-        title: null,
-        prompt: config.prompt || null,
-        status: 'pending',
-        error_message: null,
-        created_at: new Date().toISOString(),
-        started_at: null,
-        finished_at: null
-      })
-
-      pollingFeatureIds.value.add(feature_id)
-      startFeaturePolling()
-    } catch (error) {
-      console.error('Failed to generate image:', error)
-    }
-  }
-
-  function closeVideoGenerationModal() {
-    videoGenerationModal.visible = false
-  }
-
-  async function handleVideoGenerationConfirm(mode: VideoGenerationMode, config: VideoGenerationConfig) {
-    closeVideoGenerationModal()
-
-    try {
-      const { feature_id } = await generateFeature(projectId, mode, {
-        prompt: config.prompt,
-        file_ids: config.fileIds,
-        duration: config.duration,
-        aspect_ratio: config.aspectRatio,
-        resolution: config.resolution,
-        bgm: config.bgm
-      })
-
-      const toolConfig = TOOL_TYPES.find(t => t.type === mode)
-      features.value.unshift({
-        id: feature_id,
-        feature_type: mode,
-        display_name: toolConfig ? t(toolConfig.titleKey) : mode,
-        title: null,
-        prompt: config.prompt || null,
-        status: 'pending',
-        error_message: null,
-        created_at: new Date().toISOString(),
-        started_at: null,
-        finished_at: null
-      })
-
-      pollingFeatureIds.value.add(feature_id)
-      startFeaturePolling()
-    } catch (error) {
-      console.error('Failed to generate video:', error)
-    }
   }
 
   async function handleToolClick(toolType: string, customPrompt?: string, fileIds?: string[], title?: string) {
@@ -449,6 +325,7 @@ export function useProjectFeatures({
       startFeaturePolling()
     } catch (error) {
       console.error('Failed to generate feature:', error)
+      showToast(requestErrorMessage(error, t('ui.generationFailedTryAgain')), 'error', 5000)
     }
   }
 
@@ -472,6 +349,7 @@ export function useProjectFeatures({
       showFeatureDetail.value = true
     } catch (error) {
       console.error('Failed to load feature detail:', error)
+      showToast(requestErrorMessage(error, t('ui.failedToLoadDetails')), 'error', 5000)
     }
   }
 
@@ -566,20 +444,12 @@ export function useProjectFeatures({
     pollingFeatureIds,
     processingToolTypes,
     toolConfigModal,
-    imageGenerationModal,
-    imageFilesForGeneration,
-    videoGenerationModal,
-    videoFilesForGeneration,
     loadFeatures,
     startFeaturePolling,
     stopFeaturePolling,
     openToolConfig,
     closeToolConfig,
     handleToolConfigConfirm,
-    closeImageGenerationModal,
-    handleImageGenerationConfirm,
-    closeVideoGenerationModal,
-    handleVideoGenerationConfirm,
     handleToolClick,
     handleFeatureClick,
     closeFeatureDetail,

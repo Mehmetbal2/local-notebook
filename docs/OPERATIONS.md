@@ -57,9 +57,37 @@ re-indexed; the vector copy is retried with a clear error if a segment changes m
 
 ## Network exposure
 
-`start.sh` binds the backend and frontend to `0.0.0.0`, so other devices on the same
-network can use the app. Keep the admin password strong. To restrict access to this
-machine only, bind `127.0.0.1` in `start.sh` and set `CORS_ALLOW_ORIGINS` accordingly.
+`start.sh` binds the backend and the interface to `127.0.0.1`, so only this computer can
+open the app. To let other devices on a network you trust use it, start with
+`FRONTEND_HOST=0.0.0.0 ./start.sh restart` and keep the admin password strong. The interface
+is plain HTTP: passwords and session tokens then travel unencrypted.
+
+## Interface build
+
+`start.sh` serves the finished build in `frontend/dist` and rebuilds it only when a source
+file is newer than the build. A failed build keeps the previous one and prints a warning.
+`FRONTEND_DEV=1 ./start.sh restart` serves the source files directly instead, for development.
+After starting, the script waits until the backend and the interface answer; if one stops, it
+prints the end of its log and exits with an error.
+
+## Context window
+
+Each model can read a limited amount of text at once (its context window). The app takes the
+size from **Settings → Model settings → Context window**. Left empty, it is learned from the
+provider's own error message the first time a request does not fit, and that request is
+shortened and sent again. Requests are shortened in this order: tool results of earlier
+turns, the oldest turns, then the longest passages of the current turn. The question itself
+is never shortened.
+
+Servers that silently cut long requests instead of refusing them (Ollama with its default
+`num_ctx`, for example) give no error to learn from: enter the real size there. The smallest
+accepted value is 8,192 tokens.
+
+## Keyword index
+
+`local-notebook-data/keyword_index.db` holds the words of every source and is searched
+together with the vectors. It is derived from the main database: it is not part of a backup,
+and if it is missing or damaged it is rebuilt at the next start.
 
 ## Diagnostics
 
@@ -141,7 +169,12 @@ the vectors; in server mode it does not.
 - **Word export has endnotes instead of footnotes** — pandoc is missing or unusable on
   this machine. Install a native build (`brew install pandoc` on macOS). The export
   logs a warning and falls back to the built-in writer.
-- **429 from the LLM provider** — lower `LLM_MAX_CONCURRENCY` (the provider may allow
+- **"The request is too long for the model"** — the question or one passage alone does not
+  fit. Enter the model's real context window in Settings, or choose fewer sources.
+- **Answers ignore earlier messages or the instructions** — the server is probably cutting
+  requests silently; see *Context window* above.
+- **429 from the LLM provider** — a chat waits and tries again twice, background work three
+  times. If it still happens, lower `LLM_MAX_CONCURRENCY` (the provider may allow
   fewer concurrent requests than your file concurrency implies).
 - **Restore did not apply** — the zip was rejected at staging time (see the error in
   Settings → System status), or the application has not been restarted. Check the startup log for

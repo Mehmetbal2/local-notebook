@@ -12,6 +12,7 @@ import {
 } from '@/services/api'
 import type { FileContent, FileInfo } from '@/types'
 import { t } from '@/i18n'
+import { requestErrorMessage } from '@/utils/requestError'
 import { isAudioFile, isImageFile } from './fileHelpers'
 
 type ToastType = 'success' | 'error' | 'info' | 'warning'
@@ -252,6 +253,7 @@ export function useSourcePreview({
       return content
     } catch (error) {
       console.error('Failed to load file content:', error)
+      showToast(requestErrorMessage(error, t('ui.sourceOpenFailed')), 'error', 5000)
       return null
     } finally {
       isLoadingContent.value = false

@@ -186,7 +186,7 @@ watch(() => props.cards, restart, { immediate: true })
 .deck-track-fill {
   height: 100%;
   border-radius: 2px;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   transition: width var(--duration-slow) var(--ease-emphasized);
 }
 

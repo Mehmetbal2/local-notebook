@@ -1,6 +1,7 @@
 import axios from 'axios'
-import type { Project, FileInfo, Session, ToolExecuting, FileContent, Feature, FeatureBlock, ImageFileInfo } from '../types'
-import { getToken, getRefreshToken, clearTokens, getMediaToken, setMediaToken, mediaTokenNeedsRefresh } from './auth'
+import type { Project, FileInfo, Message, Session, FileContent, Feature, FeatureBlock } from '../types'
+import { getToken, getRefreshToken, getMediaToken, setMediaToken, mediaTokenNeedsRefresh } from './auth'
+import { goToLogin, refreshTokens } from './tokenRefresh'
 import { getModelOutputLanguage, t } from '../i18n'
 import { UI_LANGUAGE_HEADER, currentUiLanguage } from './uiLanguageHeader'
 
@@ -47,9 +48,6 @@ function is429Error(error: unknown): boolean {
 }
 
 
-let isRedirectingToLogin = false
-
-
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -59,23 +57,15 @@ api.interceptors.response.use(
       return Promise.reject(error)
     }
 
-    if (error.response?.status === 401) {
-
-      const url = error.config?.url || ''
-      if (url.includes('/auth/login')) {
-        return Promise.reject(error)
+    const config = error.config
+    if (error.response?.status === 401 && config && !String(config.url || '').includes('/auth/login')) {
+      const sent = String(config.headers?.Authorization || '').replace(/^Bearer /, '') || null
+      // The access token has expired: renew it and repeat the request once.
+      if (!config.isRetryAfterRefresh && (await refreshTokens(sent))) {
+        config.isRetryAfterRefresh = true
+        return api.request(config)
       }
-
-
-      if (isRedirectingToLogin) {
-        return new Promise(() => {})
-      }
-
-      isRedirectingToLogin = true
-      clearTokens()
-
-      setTimeout(() => { isRedirectingToLogin = false }, 3000)
-      window.location.href = '/login'
+      goToLogin()
       return new Promise(() => {})
     }
 
@@ -426,23 +416,6 @@ export interface FilePageInfo {
   }>
 }
 
-
-export interface PageContentBlock {
-  block_id: string
-  block_type: 'heading' | 'paragraph' | 'list' | 'quote'
-  content: string
-  page: number
-}
-
-export interface FilePageContent {
-  file_id: string
-  file_name: string
-  page: number
-  end_page: number
-  blocks: PageContentBlock[]
-}
-
-
 export interface BlockLocation {
   page: number
   block_index: number
@@ -459,22 +432,6 @@ export async function getFilePageInfo(fileId: string): Promise<FilePageInfo> {
   const response = await api.get(`/api/files/${fileId}/content/pages`)
   return response.data
 }
-
-
-export async function getFilePage(fileId: string, pageNum: number, range?: string): Promise<FilePageContent> {
-  const url = range
-    ? `/api/files/${fileId}/content/page/${pageNum}?range=${range}`
-    : `/api/files/${fileId}/content/page/${pageNum}`
-  const response = await api.get(url)
-  return response.data
-}
-
-
-export async function getFilePageRange(fileId: string, startPage: number, endPage: number): Promise<FilePageContent> {
-  const response = await api.get(`/api/files/${fileId}/content/page/${startPage}?range=${startPage}-${endPage}`)
-  return response.data
-}
-
 
 export async function getBlocksLocation(fileId: string, blockIds: string[]): Promise<BlocksLocationResponse> {
   const response = await api.post(`/api/files/${fileId}/blocks/location`, { block_ids: blockIds })
@@ -698,13 +655,6 @@ export async function getFilesStatusBatch(fileIds: string[]): Promise<{
   return response.data
 }
 
-
-export async function getImageInfo(fileId: string): Promise<ImageFileInfo> {
-  const response = await api.get(`/api/files/${fileId}/image-info`)
-  return response.data
-}
-
-
 export interface SessionsResponse {
   sessions: Session[]
   total: number
@@ -744,7 +694,16 @@ export async function getSession(
   const response = await api.get(`/api/sessions/${sessionId}`, {
     params
   })
-  return response.data
+  const session: SessionDetailResponse = response.data
+  for (const message of session.messages || []) {
+    // A failed answer: `error` says why; its parts are what had been written until then.
+    const { error } = message as Message & { error?: string }
+    if (error) {
+      message._error = error
+      message.has_partial = Boolean(message.content_parts?.some(part => part.type === 'text'))
+    }
+  }
+  return session
 }
 
 export interface CreateSessionResponse extends Session {
@@ -838,13 +797,6 @@ export type CitationRef = SegmentCitationRef | AudioCitationRef | ImageCitationR
 export type AgentRole = 'default' | 'analysis'
 
 
-export interface ChatStreamDoneData {
-  agentRole?: AgentRole
-  sessionUpdated?: {
-    title: string
-  }
-}
-
 export interface WorkflowStartedData {
   workflow_id: string
   status: string
@@ -856,426 +808,6 @@ export interface FeatureStartedData {
   status: string
   display_name?: string
 }
-
-export interface ChatStreamCallbacks {
-  onContent: (content: string) => void
-  onCitationRef?: (citation: CitationRef) => void
-  onToolExecuting?: (tools: ToolExecuting[]) => void
-  onWorkflowStarted?: (data: WorkflowStartedData) => void
-  onFeatureStarted?: (data: FeatureStartedData) => void
-  onReasoning?: (content: string) => void
-  onReasoningCitationRef?: (citation: CitationRef) => void
-  onCompacting?: () => void
-  onCompactDone?: () => void
-  onCompactFailed?: (message: string) => void
-  onDone: (data: ChatStreamDoneData) => void
-  onError: (error: string, hasPartial?: boolean) => void
-  onMessageIds?: (userMessageId: string, assistantMessageId: string) => void
-}
-
-export function chatStream(
-  sessionId: string,
-  message: string,
-  fileIds: string[] | undefined,
-  callbacks: ChatStreamCallbacks,
-  enableWebSearch: boolean = false,
-  agentRole: AgentRole = 'default',
-  /** No sources selected: answer from general knowledge, without citations. */
-  generalChat: boolean = false
-): () => void {
-  const controller = new AbortController()
-  const token = getToken()
-
-  fetch(`${API_BASE}/api/chat/stream`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
-    },
-    body: JSON.stringify({
-      session_id: sessionId,
-      message,
-      file_ids: fileIds,
-      enable_web_search: enableWebSearch,
-      agent_role: agentRole,
-      output_language: getModelOutputLanguage(),
-      general_chat: generalChat
-    }),
-    signal: controller.signal
-  })
-    .then(async (response) => {
-      if (response.status === 401) {
-        clearTokens()
-        window.location.href = '/login'
-        return
-      }
-      if (response.status === 429) {
-        showGlobalToast(t('ui.tooManyRequestsTryAgainLater'))
-        callbacks.onError(t('ui.tooManyRequestsTryAgainLater'))
-        return
-      }
-      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`)
-
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error('No reader available')
-
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(line.slice(6))
-              switch (data.type) {
-                case 'text':
-                  callbacks.onContent(data.content)
-                  break
-                case 'citation_ref':
-                  if (data.citation_type === 'web') {
-
-                    callbacks.onCitationRef?.({
-                      type: 'web',
-                      display_num: data.display_num,
-                      title: data.title,
-                      url: data.url,
-                      snippet: data.snippet,
-                      source: data.source || '',
-                      published_date: data.published_date || '',
-                      favicon: data.favicon || ''
-                    })
-                  } else if (data.citation_type === 'image') {
-
-                    callbacks.onCitationRef?.({
-                      type: 'image',
-                      display_num: data.display_num,
-                      file_id: data.file_id,
-                      file_name: data.file_name,
-
-                      image_name: data.image_name,
-                      image_index: data.image_index,
-                      page: data.page
-                    })
-                  } else if (data.citation_type === 'audio') {
-
-                    callbacks.onCitationRef?.({
-                      type: 'segment',
-                      display_num: data.display_num,
-                      file_name: data.file_name,
-                      segment_id: data.segment_id,
-                      summary: data.summary
-                    })
-                  } else {
-
-                    callbacks.onCitationRef?.({
-                      type: 'segment',
-                      display_num: data.display_num,
-                      file_name: data.file_name,
-                      segment_id: data.segment_id,
-                      summary: data.summary
-                    })
-                  }
-                  break
-                case 'tool_executing':
-                  callbacks.onToolExecuting?.(data.tools || [])
-                  break
-                case 'workflow_started':
-                  callbacks.onWorkflowStarted?.(data)
-                  break
-                case 'feature_started':
-                  callbacks.onFeatureStarted?.(data)
-                  break
-                case 'reasoning':
-                  callbacks.onReasoning?.(data.content)
-                  break
-                case 'reasoning_citation_ref':
-                  if (data.citation_type === 'web') {
-                    callbacks.onReasoningCitationRef?.({
-                      type: 'web',
-                      display_num: data.display_num,
-                      title: data.title,
-                      url: data.url,
-                      snippet: data.snippet,
-                      source: data.source || '',
-                      published_date: data.published_date || '',
-                      favicon: data.favicon || ''
-                    })
-                  } else if (data.citation_type === 'image') {
-                    callbacks.onReasoningCitationRef?.({
-                      type: 'image',
-                      display_num: data.display_num,
-                      file_id: data.file_id,
-                      file_name: data.file_name,
-                      image_name: data.image_name,
-                      image_index: data.image_index,
-                      page: data.page
-                    })
-                  } else if (data.citation_type === 'audio') {
-                    callbacks.onReasoningCitationRef?.({
-                      type: 'segment',
-                      display_num: data.display_num,
-                      file_name: data.file_name,
-                      segment_id: data.segment_id,
-                      summary: data.summary
-                    })
-                  } else {
-                    callbacks.onReasoningCitationRef?.({
-                      type: 'segment',
-                      display_num: data.display_num,
-                      file_name: data.file_name,
-                      segment_id: data.segment_id,
-                      summary: data.summary
-                    })
-                  }
-                  break
-                case 'compacting':
-                  callbacks.onCompacting?.()
-                  break
-                case 'compact_done':
-                  callbacks.onCompactDone?.()
-                  break
-                case 'compact_failed':
-                  callbacks.onCompactFailed?.(data.message || '')
-                  break
-                case 'done':
-                  callbacks.onDone({
-                    agentRole: data.agent_role,
-                    sessionUpdated: data.session_updated
-                  })
-                  break
-                case 'message_ids':
-                  callbacks.onMessageIds?.(data.user_message_id, data.assistant_message_id)
-                  break
-                case 'error':
-                  callbacks.onError(data.data || data.message, data.has_partial)
-                  break
-              }
-            } catch {
-
-            }
-          }
-        }
-      }
-    })
-    .catch((error) => {
-      if (error.name !== 'AbortError') {
-        callbacks.onError(error.message)
-      }
-    })
-
-  return () => controller.abort()
-}
-
-
-export function editMessageAndRegenerate(
-  sessionId: string,
-  messageId: string,
-  content: string,
-  fileIds: string[] | undefined,
-  callbacks: ChatStreamCallbacks,
-  enableWebSearch: boolean = false,
-  agentRole: AgentRole = 'default',
-  /** No sources selected: answer from general knowledge, without citations. */
-  generalChat: boolean = false
-): () => void {
-  const controller = new AbortController()
-  const token = getToken()
-
-  fetch(`${API_BASE}/api/chat/${sessionId}/messages/${messageId}/edit`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
-    },
-    body: JSON.stringify({
-      content,
-      file_ids: fileIds,
-      enable_web_search: enableWebSearch,
-      agent_role: agentRole,
-      output_language: getModelOutputLanguage(),
-      general_chat: generalChat
-    }),
-    signal: controller.signal
-  })
-    .then(async (response) => {
-      if (response.status === 401) {
-        clearTokens()
-        window.location.href = '/login'
-        return
-      }
-      if (response.status === 402) {
-
-        const data = await response.json()
-        callbacks.onError(data.error || t('ui.pointsInsufficientRecharge'))
-        return
-      }
-      if (response.status === 429) {
-        showGlobalToast(t('ui.tooManyRequestsTryAgainLater'))
-        callbacks.onError(t('ui.tooManyRequestsTryAgainLater'))
-        return
-      }
-      if (!response.ok) {
-
-        try {
-          const data = await response.json()
-          callbacks.onError(data.error || `HTTP error! status: ${response.status}`)
-        } catch {
-          callbacks.onError(`HTTP error! status: ${response.status}`)
-        }
-        return
-      }
-
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error('No reader available')
-
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(line.slice(6))
-              switch (data.type) {
-                case 'text':
-                  callbacks.onContent(data.content)
-                  break
-                case 'citation_ref':
-                  if (data.citation_type === 'web') {
-                    callbacks.onCitationRef?.({
-                      type: 'web',
-                      display_num: data.display_num,
-                      title: data.title,
-                      url: data.url,
-                      snippet: data.snippet,
-                      source: data.source || '',
-                      published_date: data.published_date || '',
-                      favicon: data.favicon || ''
-                    })
-                  } else if (data.citation_type === 'image') {
-                    callbacks.onCitationRef?.({
-                      type: 'image',
-                      display_num: data.display_num,
-                      file_id: data.file_id,
-                      file_name: data.file_name,
-
-                      image_name: data.image_name,
-                      image_index: data.image_index,
-                      page: data.page
-                    })
-                  } else if (data.citation_type === 'audio') {
-                    callbacks.onCitationRef?.({
-                      type: 'segment',
-                      display_num: data.display_num,
-                      file_name: data.file_name,
-                      segment_id: data.segment_id,
-                      summary: data.summary
-                    })
-                  } else {
-                    callbacks.onCitationRef?.({
-                      type: 'segment',
-                      display_num: data.display_num,
-                      file_name: data.file_name,
-                      segment_id: data.segment_id,
-                      summary: data.summary
-                    })
-                  }
-                  break
-                case 'tool_executing':
-                  callbacks.onToolExecuting?.(data.tools || [])
-                  break
-                case 'workflow_started':
-                  callbacks.onWorkflowStarted?.(data)
-                  break
-                case 'feature_started':
-                  callbacks.onFeatureStarted?.(data)
-                  break
-                case 'reasoning':
-                  callbacks.onReasoning?.(data.content)
-                  break
-                case 'reasoning_citation_ref':
-                  if (data.citation_type === 'web') {
-                    callbacks.onReasoningCitationRef?.({
-                      type: 'web',
-                      display_num: data.display_num,
-                      title: data.title,
-                      url: data.url,
-                      snippet: data.snippet,
-                      source: data.source || '',
-                      published_date: data.published_date || '',
-                      favicon: data.favicon || ''
-                    })
-                  } else if (data.citation_type === 'image') {
-                    callbacks.onReasoningCitationRef?.({
-                      type: 'image',
-                      display_num: data.display_num,
-                      file_id: data.file_id,
-                      file_name: data.file_name,
-                      image_name: data.image_name,
-                      image_index: data.image_index,
-                      page: data.page
-                    })
-                  } else if (data.citation_type === 'audio') {
-                    callbacks.onReasoningCitationRef?.({
-                      type: 'segment',
-                      display_num: data.display_num,
-                      file_name: data.file_name,
-                      segment_id: data.segment_id,
-                      summary: data.summary
-                    })
-                  } else {
-                    callbacks.onReasoningCitationRef?.({
-                      type: 'segment',
-                      display_num: data.display_num,
-                      file_name: data.file_name,
-                      segment_id: data.segment_id,
-                      summary: data.summary
-                    })
-                  }
-                  break
-                case 'done':
-                  callbacks.onDone({
-                    agentRole: data.agent_role,
-                    sessionUpdated: data.session_updated
-                  })
-                  break
-                case 'message_ids':
-                  callbacks.onMessageIds?.(data.user_message_id, data.assistant_message_id)
-                  break
-                case 'error':
-                  callbacks.onError(data.data || data.message, data.has_partial)
-                  break
-              }
-            } catch {
-
-            }
-          }
-        }
-      }
-    })
-    .catch((error) => {
-      if (error.name !== 'AbortError') {
-        callbacks.onError(error.message)
-      }
-    })
-
-  return () => controller.abort()
-}
-
 
 export interface FeatureListItem {
   id: string
@@ -1315,14 +847,6 @@ export async function getFeaturesStatusBatch(featureIds: string[]): Promise<{
   return response.data
 }
 
-
-export async function getFeatureContentBatch(featureIds: string[]): Promise<{
-  features: Record<string, Feature>
-}> {
-  const response = await api.post('/api/features/content/batch', { feature_ids: featureIds })
-  return response.data
-}
-
 export interface FeatureCustomConfig {
   prompt?: string
   title?: string
@@ -1352,19 +876,6 @@ export async function generateFeature(
 
 export async function getFeature(featureId: string): Promise<Feature> {
   const response = await api.get(`/api/features/${featureId}`)
-  return response.data
-}
-
-export async function getFeatureByType(projectId: string, featureType: string): Promise<{ feature: Feature | null }> {
-  const response = await api.get(`/api/features/project/${projectId}/type/${featureType}`)
-  return response.data
-}
-
-
-export async function getFeatureListByType(projectId: string, featureType: string): Promise<{
-  features: Array<{ id: string; title: string; status: string; created_at: string }>
-}> {
-  const response = await api.get(`/api/features/project/${projectId}/type/${featureType}/list`)
   return response.data
 }
 
@@ -1544,16 +1055,6 @@ export async function getPdfRawData(fileId: string): Promise<ArrayBuffer> {
   return response.data
 }
 
-
-export function clearPdfCache(fileId?: string) {
-  if (fileId) {
-    pdfCache.delete(fileId)
-  } else {
-    pdfCache.clear()
-  }
-}
-
-
 export interface BlockBboxInfo {
   page: number
   bbox: [number, number, number, number] | null
@@ -1698,13 +1199,6 @@ export async function createWorkflow(
   return response.data
 }
 
-
-export async function getWorkflowStatus(workflowId: string): Promise<WorkflowStatusResponse> {
-  const response = await api.get(`/api/workflows/${workflowId}/status`)
-  return response.data
-}
-
-
 export async function getWorkflowsStatusBatch(workflowIds: string[]): Promise<{
   workflows: Record<string, WorkflowStatusResponse>
 }> {
@@ -1731,16 +1225,6 @@ export async function cancelWorkflow(workflowId: string): Promise<WorkflowStatus
   const response = await api.post(`/api/workflows/${workflowId}/cancel`)
   return response.data
 }
-
-
-export async function retryWorkflowStep(
-  workflowId: string,
-  stepIndex: number
-): Promise<{ success: boolean; message: string }> {
-  const response = await api.post(`/api/workflows/${workflowId}/steps/${stepIndex}/retry`)
-  return response.data
-}
-
 
 export async function regenerateWorkflowStep(
   workflowId: string,
@@ -1772,166 +1256,6 @@ export async function getWorkflowStepConfig(
 export async function deleteWorkflow(workflowId: string): Promise<void> {
   await api.delete(`/api/workflows/${workflowId}`)
 }
-
-
-export interface FeatureEditCitationRef {
-  type: 'citation_ref'
-  display_num: number
-  citation_id: string
-  file_name?: string
-  segment_id?: string
-  summary?: string
-  citation_type?: 'audio' | 'image' | 'web'
-  time_start?: number
-  time_end?: number
-  time_range?: string
-
-  file_id?: string
-
-  title?: string
-  url?: string
-  snippet?: string
-  source?: string
-  published_date?: string
-}
-
-
-export interface FeatureEditHistoryMessage {
-  role: 'user' | 'assistant'
-  content: string
-  content_parts?: Array<{ type: 'text'; content: string } | FeatureEditCitationRef>
-  tool_executing?: Array<{
-    name: string
-    display: string
-    display_key?: string
-    display_params?: Record<string, unknown>
-    displayKey?: string
-    displayParams?: Record<string, unknown>
-  }>
-}
-
-
-export interface EditPreviewContentPart {
-  type: 'text' | 'citation_ref'
-  content?: string
-  display_num?: number
-  citation_id?: string
-  file_name?: string
-  segment_id?: string
-  summary?: string
-}
-
-
-export interface FeatureEditCallbacks {
-  onStart?: () => void
-  onText?: (text: string) => void
-  onCitationRef?: (citation: FeatureEditCitationRef) => void
-  onToolExecuting?: (tools: ToolExecuting[]) => void
-  onEditPreview?: (data: {
-    block_index: number
-    old_content: string
-    new_content: string
-    old_content_parts: EditPreviewContentPart[]
-    new_content_parts: EditPreviewContentPart[]
-  }) => void
-  onEditApplied?: (data: { block_index: number; new_content: string; block: FeatureBlock; success: boolean; error?: string }) => void
-  onDone?: (data: {
-    session_id: string
-    history: FeatureEditHistoryMessage[]
-    citations?: Record<string, any>
-    next_citation_display_num?: number
-  }) => void
-  onError?: (error: string) => void
-}
-
-
-export async function featureEditChat(
-  featureId: string,
-  message: string,
-  callbacks: FeatureEditCallbacks,
-  sessionId?: string | null
-): Promise<void> {
-  const token = getToken()
-
-
-  const requestBody: { message: string; session_id?: string } = { message }
-  if (sessionId) {
-    requestBody.session_id = sessionId
-  }
-
-  const response = await fetch(`${API_BASE}/api/features/${featureId}/edit/chat`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
-    },
-    body: JSON.stringify(requestBody)
-  })
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`)
-  }
-
-  const reader = response.body?.getReader()
-  if (!reader) {
-    throw new Error('No response body')
-  }
-
-  const decoder = new TextDecoder()
-  let buffer = ''
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() || ''
-
-    for (const line of lines) {
-      if (line.startsWith('data: ')) {
-        const data = line.slice(6)
-        if (data === '[DONE]') {
-          return
-        }
-
-        try {
-          const event = JSON.parse(data)
-          switch (event.type) {
-            case 'start':
-              callbacks.onStart?.()
-              break
-            case 'text':
-              callbacks.onText?.(event.content)
-              break
-            case 'citation_ref':
-
-              callbacks.onCitationRef?.(event as FeatureEditCitationRef)
-              break
-            case 'tool_executing':
-              callbacks.onToolExecuting?.(event.tools || [])
-              break
-            case 'edit_preview':
-              callbacks.onEditPreview?.(event)
-              break
-            case 'edit_applied':
-              callbacks.onEditApplied?.(event)
-              break
-            case 'done':
-              callbacks.onDone?.(event)
-              break
-            case 'error':
-              callbacks.onError?.(event.message)
-              break
-          }
-        } catch (e) {
-          console.error('Parse SSE error:', e)
-        }
-      }
-    }
-  }
-}
-
 
 export interface WorkflowCitation {
   display_num: number
@@ -1975,281 +1299,10 @@ export interface WorkflowContentResponse {
   features: WorkflowContentFeature[]
 }
 
-
-export interface WorkflowContentStep {
-  step_index: number
-  step_name: string
-  feature: {
-    id: string
-    feature_type: string
-    title: string
-    generation_report: string
-  }
-  blocks: FeatureBlock[]
-}
-
-export interface WorkflowContent {
-  workflow: {
-    id: string
-    workflow_type: string
-    title: string
-    project_id: string
-    status: string
-    citations: Record<string, WorkflowCitation>
-    next_citation_display_num: number
-  }
-  steps: WorkflowContentStep[]
-}
-
-
 export async function getWorkflowContent(workflowId: string): Promise<WorkflowContentResponse> {
   const response = await api.get(`/api/workflows/${workflowId}/content`)
   return response.data
 }
-
-
-export async function getWorkflowEditContext(workflowId: string): Promise<WorkflowContent> {
-  const response = await api.get(`/api/workflows/${workflowId}/edit/context`)
-  return response.data
-}
-
-
-export interface WorkflowEditCallbacks {
-  onStart?: () => void
-  onText?: (text: string) => void
-  onCitationRef?: (citation: FeatureEditCitationRef) => void
-  onToolExecuting?: (tools: ToolExecuting[]) => void
-  onEditPreview?: (data: {
-    step_index: number
-    step_name: string
-    block_index: number
-    old_content: string
-    new_content: string
-    old_content_parts: EditPreviewContentPart[]
-    new_content_parts: EditPreviewContentPart[]
-  }) => void
-  onEditApplied?: (data: {
-    step_index: number
-    step_name: string
-    block_index: number
-    success: boolean
-    new_content: string
-    block: FeatureBlock
-    error?: string
-  }) => void
-  onDone?: (data: {
-    session_id: string
-    history: FeatureEditHistoryMessage[]
-    citations: Record<string, WorkflowCitation>
-    next_citation_display_num: number
-  }) => void
-  onError?: (error: string) => void
-}
-
-
-export async function workflowEditChat(
-  workflowId: string,
-  message: string,
-  callbacks: WorkflowEditCallbacks,
-  sessionId?: string | null
-): Promise<void> {
-  const token = getToken()
-
-
-  const requestBody: { message: string; session_id?: string } = { message }
-  if (sessionId) {
-    requestBody.session_id = sessionId
-  }
-
-  const response = await fetch(`${API_BASE}/api/workflows/${workflowId}/edit/chat`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
-    },
-    body: JSON.stringify(requestBody)
-  })
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`)
-  }
-
-  const reader = response.body?.getReader()
-  if (!reader) {
-    throw new Error('No response body')
-  }
-
-  const decoder = new TextDecoder()
-  let buffer = ''
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() || ''
-
-    for (const line of lines) {
-      if (line.startsWith('data: ')) {
-        const data = line.slice(6)
-        if (data === '[DONE]') {
-          return
-        }
-
-        try {
-          const event = JSON.parse(data)
-          switch (event.type) {
-            case 'start':
-              callbacks.onStart?.()
-              break
-            case 'text':
-              callbacks.onText?.(event.content)
-              break
-            case 'citation_ref':
-              callbacks.onCitationRef?.(event as FeatureEditCitationRef)
-              break
-            case 'tool_executing':
-              callbacks.onToolExecuting?.(event.tools || [])
-              break
-            case 'edit_preview':
-
-              callbacks.onEditPreview?.(event)
-              break
-            case 'edit_applied':
-
-              callbacks.onEditApplied?.(event)
-              break
-            case 'done':
-
-              callbacks.onDone?.(event)
-              break
-            case 'error':
-              callbacks.onError?.(event.message)
-              break
-          }
-        } catch (e) {
-          console.error('Parse SSE error:', e)
-        }
-      }
-    }
-  }
-}
-
-
-export interface EditSession {
-  id: string
-  title: string
-  message_count: number
-  created_at: string
-  updated_at: string
-}
-
-
-export interface EditSessionsResponse {
-  sessions: EditSession[]
-  total: number
-}
-
-
-export interface FeatureEditChange {
-  block_index: number
-  old_content: string
-  new_content: string
-  reason?: string
-  success: boolean
-  error_message?: string | null
-  is_outdated?: boolean
-}
-
-
-export interface WorkflowEditChange extends FeatureEditChange {
-  step_index: number
-  step_name: string
-}
-
-
-export interface EditSessionMessage {
-  id: string
-  role: 'user' | 'assistant' | 'tool'
-  content: string
-  content_parts?: Array<{
-    type: 'text' | 'citation_ref'
-    content?: string
-    display_num?: number
-    citation_id?: string
-    file_name?: string
-    segment_id?: string
-    summary?: string
-  }>
-  tool_calls?: Array<{
-    id: string
-    name: string
-    arguments: Record<string, any>
-  }>
-  tool_executing?: Array<{
-    name: string
-    display: string
-    display_key?: string
-    display_params?: Record<string, unknown>
-    displayKey?: string
-    displayParams?: Record<string, unknown>
-  }>
-  tool_call_id?: string
-  name?: string
-  citations?: Record<string, any>
-  changes?: FeatureEditChange[] | WorkflowEditChange[]
-  created_at: string
-}
-
-
-export interface EditSessionDetailResponse {
-  session: EditSession
-  messages: EditSessionMessage[]
-}
-
-
-export async function getFeatureEditSessions(
-  featureId: string,
-  limit: number = 20,
-  offset: number = 0
-): Promise<EditSessionsResponse> {
-  const response = await api.get(`/api/features/${featureId}/edit/sessions`, {
-    params: { limit, offset }
-  })
-  return response.data
-}
-
-
-export async function getFeatureEditSessionDetail(
-  featureId: string,
-  sessionId: string
-): Promise<EditSessionDetailResponse> {
-  const response = await api.get(`/api/features/${featureId}/edit/sessions/${sessionId}`)
-  return response.data
-}
-
-
-export async function getWorkflowEditSessions(
-  workflowId: string,
-  limit: number = 20,
-  offset: number = 0
-): Promise<EditSessionsResponse> {
-  const response = await api.get(`/api/workflows/${workflowId}/edit/sessions`, {
-    params: { limit, offset }
-  })
-  return response.data
-}
-
-
-export async function getWorkflowEditSessionDetail(
-  workflowId: string,
-  sessionId: string
-): Promise<EditSessionDetailResponse> {
-  const response = await api.get(`/api/workflows/${workflowId}/edit/sessions/${sessionId}`)
-  return response.data
-}
-
 
 export type CitationStyle = 'inline' | 'endnote'
 
@@ -2407,12 +1460,23 @@ export async function getSettings(): Promise<SettingsMap> {
   return response.data.settings
 }
 
+export interface ProviderModel {
+  id: string
+  /** Tokens the model can read at once, where the service states it. */
+  context_window: number | null
+}
+
+export async function listProviderModels(provider: {
+  api_key?: string
+  base_url?: string
+  api_format?: string
+}): Promise<ProviderModel[]> {
+  const response = await api.post('/api/settings/models', provider)
+  return response.data.models
+}
+
 export async function updateSettings(settings: Partial<SettingsMap>, force = false): Promise<SettingsMap> {
   const response = await api.patch('/api/settings', { settings, force })
   return response.data.settings
 }
 
-export async function getSettingRaw(key: string): Promise<string | null> {
-  const response = await api.get(`/api/settings/${key}`)
-  return response.data.value
-}

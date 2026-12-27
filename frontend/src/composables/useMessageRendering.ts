@@ -491,6 +491,16 @@ export function useMessageRendering({
       }
     }
 
+    if (msg._error) {
+      if (parsed.hasPartial) segments.push(...renderContentParts(getMessageParts(msg), false, msg.id))
+      appendBodyHtml(`
+        <div class="system-hint ${parsed.hasPartial ? 'warning' : 'error'}" role="alert">
+          <span class="hint-text">${escapeHtml(msg._error)}</span>
+        </div>
+      `)
+      return segments
+    }
+
     if (parsed.mainContent) {
       if (parsed.hasPartial) {
         const parts = getMessageParts(msg)

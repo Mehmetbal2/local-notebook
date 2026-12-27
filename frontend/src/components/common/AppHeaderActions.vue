@@ -47,6 +47,18 @@
             <span class="account-avatar account-avatar--lg" aria-hidden="true">{{ initial }}</span>
             <span class="account-name">{{ displayUsername }}</span>
           </div>
+          <div class="theme-choice" role="group" :aria-label="$t('ui.theme')">
+            <button
+              v-for="option in THEMES"
+              :key="option"
+              type="button"
+              role="menuitemradio"
+              :aria-checked="theme === option"
+              @click="setTheme(option)"
+            >
+              {{ $t(THEME_LABELS[option]) }}
+            </button>
+          </div>
           <button class="account-item" type="button" role="menuitem" @click="logout">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
               <path d="M10.09 15.59 11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3h-8v2h8v14h-8v2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" />
@@ -65,6 +77,7 @@ import { useRouter } from 'vue-router'
 import LanguageSwitcher from './LanguageSwitcher.vue'
 import { clearTokens, getDisplayUsername, isAdmin } from '../../services/auth'
 import { logoutSession } from '../../services/api'
+import { THEMES, setTheme, theme, type Theme } from '../../services/theme'
 import { useEscapeClose } from '../../composables/useEscapeClose'
 import { t } from '../../i18n'
 
@@ -72,6 +85,12 @@ defineProps<{
   /** Page the header is shown on; its own shortcut button is hidden. */
   current?: 'home' | 'project' | 'settings' | 'admin'
 }>()
+
+const THEME_LABELS: Record<Theme, string> = {
+  light: 'ui.themeLight',
+  dark: 'ui.themeDark',
+  system: 'ui.themeSystem',
+}
 
 const router = useRouter()
 const menuOpen = ref(false)
@@ -107,6 +126,32 @@ onUnmounted(() => document.removeEventListener('click', handleDocumentClick))
   gap: 6px;
 }
 
+.theme-choice {
+  display: flex;
+  gap: 2px;
+  margin: 4px 0 6px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+}
+
+.theme-choice button {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.theme-choice button[aria-checked='true'] {
+  background: var(--bg-white);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+}
+
 .account {
   position: relative;
   margin-left: 6px;
@@ -119,7 +164,7 @@ onUnmounted(() => document.removeEventListener('click', handleDocumentClick))
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: #fff;
   font-size: 14px;
   font-weight: 600;

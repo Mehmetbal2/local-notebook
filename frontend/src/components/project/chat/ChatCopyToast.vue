@@ -28,9 +28,9 @@ defineProps<Props>()
   align-items: center;
   gap: 8px;
   padding: 12px 24px;
-  background: rgba(240, 249, 240, 0.98);
+  background: light-dark(rgba(240, 249, 240, 0.98), rgba(37, 44, 37, 0.98));
   backdrop-filter: blur(8px);
-  color: #2e7d32;
+  color: light-dark(#2e7d32, #88d487);
   border: 1px solid rgba(76, 175, 80, 0.3);
   border-radius: 10px;
   font-size: 14px;

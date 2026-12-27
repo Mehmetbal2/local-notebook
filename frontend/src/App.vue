@@ -85,7 +85,7 @@ onUnmounted(() => {
 }
 
 .global-toast.warning::before {
-  background: #fdd663;
+  background: light-dark(#fdd663, #3d2e00);
 }
 
 .global-toast.error::before {

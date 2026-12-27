@@ -29,7 +29,7 @@ The screenshots show the Turkish interface; English and Chinese are available fr
 - **Every claim is tied to its source.** Numbered citations open the source and highlight the passage; in PDFs they jump to the page and block, in audio to the timestamp.
 - **Your data stays with you.** Backend, interface, SQLite database, vector store (Milvus Lite) and uploaded files all run locally. Use a cloud API or a local server such as Ollama or vLLM as the language model.
 - **Built for long, multilingual documents.** Texts of hundreds of pages are chunked, summarized and indexed with the multilingual bge-m3 embedding model. Search ignores case, diacritics and vowel marks: "maverdi" finds "Mâverdî", and Arabic matches with or without harakat.
-- **Multilingual interface.** Turkish, English and Chinese UI; the language of generated output can be set separately.
+- **Multilingual interface.** Turkish, English and Chinese UI; the language of generated output can be set separately. Light and dark themes; the layout adapts to phones and tablets.
 
 ## Features
 
@@ -49,7 +49,9 @@ The screenshots show the Turkish interface; English and Chinese are available fr
 </p>
 
 ### Chat and outputs
-- Chat with the selected sources or with web search; stopped answers are kept. Chat titles are generated automatically.
+- Chat with the selected sources or with web search; stopped and failed answers are kept and can be retried with one click. Chat titles are generated automatically.
+- Sources are searched by meaning and by keyword, so names, terms and numbers are found too.
+- Long chats are shortened to what the model can read, so local models with a small context window work as well.
 - **Learning tools:** study guide, flashcards, quiz, FAQ, mind map, timeline.
 - **Analysis tools:** content summary, briefing doc, podcast conversation, audio overview, comparative analysis, and custom quick tools with your own instructions.
 - **Comprehensive reports:** long, sectioned, cited reports built by multi-step workflows.
@@ -89,7 +91,7 @@ python3 -m venv .venv
 mkdir -p .node/bin && ln -sf "$(command -v node)" .node/bin/node
 (cd frontend && npm ci)
 
-# First start (builds the interface)
+# First start (builds the interface; later starts rebuild it only when the code changed)
 ./start.sh up -d --build
 ```
 
@@ -122,6 +124,7 @@ Everything lives in `LOCAL_NOTEBOOK_DATA_DIR` (default `./local-notebook-data/`)
 local-notebook-data/
 ├── local_notebook.db      # SQLite (WAL): users, projects, chats, settings
 ├── milvus.db/             # Milvus Lite vector store
+├── keyword_index.db       # keyword index (rebuilt automatically if deleted)
 ├── uploads/               # uploaded sources
 ├── models/                # local models (e.g. bge-m3)
 ├── backups/               # safety copies made before a restore
@@ -152,8 +155,11 @@ A detailed Turkish guide to every feature, the internal pipelines, limits and re
 # Backend tests
 cd backend && ../.venv/bin/python -m unittest discover -s tests
 
-# Interface: type check and build
-cd frontend && npx vue-tsc -b && npx vite build
+# Interface: tests, type check and build
+cd frontend && npm test && npm run build
+
+# Interface that reloads while you edit the source
+FRONTEND_DEV=1 ./start.sh restart
 ```
 
 GitHub Actions runs the tests on every push and pull request.

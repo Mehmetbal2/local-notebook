@@ -78,7 +78,7 @@ useEscapeClose(() => props.visible, () => handleCancel())
 }
 
 .confirm-dialog {
-  background: white;
+  background: var(--bg-white);
   border-radius: var(--radius-xl);
   padding: 24px;
   width: 380px;
@@ -101,12 +101,12 @@ useEscapeClose(() => props.visible, () => handleCancel())
 }
 
 .confirm-icon.info {
-  background: #e8f5e9;
-  color: #4caf50;
+  background: light-dark(#e8f5e9, #242e25);
+  color: light-dark(#4caf50, #87d487);
 }
 
 .confirm-icon.warning {
-  background: #fff3e0;
+  background: light-dark(#fff3e0, #322919);
   color: #ff9800;
 }
 
@@ -161,12 +161,12 @@ useEscapeClose(() => props.visible, () => handleCancel())
 }
 
 .confirm-btn.confirm {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
 }
 
 .confirm-btn.confirm:hover {
-  background: var(--primary-color);
+  background: var(--primary-fill);
 }
 
 .confirm-btn.confirm.warning {
@@ -178,7 +178,7 @@ useEscapeClose(() => props.visible, () => handleCancel())
 }
 
 .confirm-btn.confirm.danger {
-  background: var(--error-color);
+  background: var(--error-fill);
 }
 
 .confirm-btn.confirm.danger:hover {

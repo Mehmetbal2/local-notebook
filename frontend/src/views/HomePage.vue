@@ -240,6 +240,7 @@ import { usePollingTask } from '../composables/usePollingTask'
 import { isAdmin } from '../services/auth'
 import { useEscapeClose } from '../composables/useEscapeClose'
 import { t } from '../i18n'
+import { requestErrorMessage } from '../utils/requestError'
 
 const router = useRouter()
 const canAdmin = computed(() => isAdmin())
@@ -445,7 +446,7 @@ async function handleCreateProject() {
     router.push(`/project/${project.id}`)
   } catch (error) {
     console.error('Failed to create project:', error)
-    notify(t('ui.operationFailed'))
+    notify(requestErrorMessage(error, t('ui.operationFailed')))
   } finally {
     creating.value = false
   }
@@ -472,7 +473,7 @@ async function confirmDeleteProject() {
     projects.value = projects.value.filter((p) => p.id !== target.id)
   } catch (error) {
     console.error('Failed to delete project:', error)
-    notify(t('ui.deleteFailed'))
+    notify(requestErrorMessage(error, t('ui.deleteFailed')))
   }
 }
 
@@ -523,7 +524,7 @@ async function handleRenameProject() {
     closeRenameModal()
   } catch (error) {
     console.error('Failed to rename project:', error)
-    notify(t('ui.renameFailed'))
+    notify(requestErrorMessage(error, t('ui.renameFailed')))
   } finally {
     renaming.value = false
   }
@@ -604,7 +605,7 @@ useEscapeClose(() => showRenameModal.value, () => closeRenameModal())
   font-weight: 500;
   line-height: 1.1;
   letter-spacing: -0.025em;
-  background: linear-gradient(90deg, #0b57d0 0%, #4285f4 40%, #1aa3a3 100%);
+  background: linear-gradient(90deg, light-dark(#0b57d0, #7fb0ff) 0%, light-dark(#4285f4, #93b8ff) 40%, light-dark(#1aa3a3, #5fd0cf) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -721,7 +722,7 @@ useEscapeClose(() => showRenameModal.value, () => closeRenameModal())
 
 /* Cards */
 .project-card {
-  --card-tint: #e8f0fe;
+  --card-tint: light-dark(#e8f0fe, #252c36);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -746,15 +747,15 @@ useEscapeClose(() => showRenameModal.value, () => closeRenameModal())
   z-index: 20;
 }
 
-.project-card.theme-blue { --card-tint: #e3edfd; }
-.project-card.theme-green { --card-tint: #e4f4e8; }
-.project-card.theme-orange { --card-tint: #fdeedd; }
-.project-card.theme-red { --card-tint: #fce8e6; }
-.project-card.theme-purple { --card-tint: #f1e8fd; }
-.project-card.theme-cyan { --card-tint: #dff3f7; }
-.project-card.theme-pink { --card-tint: #fde7f1; }
-.project-card.theme-brown { --card-tint: #f6efd9; }
-.project-card.theme-default { --card-tint: #e9eef6; }
+.project-card.theme-blue { --card-tint: light-dark(#e3edfd, #252c39); }
+.project-card.theme-green { --card-tint: light-dark(#e4f4e8, #222f26); }
+.project-card.theme-orange { --card-tint: light-dark(#fdeedd, #34291b); }
+.project-card.theme-red { --card-tint: light-dark(#fce8e6, #372726); }
+.project-card.theme-purple { --card-tint: light-dark(#f1e8fd, #302839); }
+.project-card.theme-cyan { --card-tint: light-dark(#dff3f7, #1e2f32); }
+.project-card.theme-pink { --card-tint: light-dark(#fde7f1, #37262e); }
+.project-card.theme-brown { --card-tint: light-dark(#f6efd9, #312b19); }
+.project-card.theme-default { --card-tint: light-dark(#e9eef6, #282c32); }
 
 .project-card--skeleton {
   background: var(--bg-white);
@@ -800,7 +801,7 @@ useEscapeClose(() => showRenameModal.value, () => closeRenameModal())
   width: 44px;
   height: 44px;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.78);
+  background: light-dark(rgba(255, 255, 255, 0.78), rgba(30, 31, 36, 0.78));
 }
 
 .card-title {
@@ -858,7 +859,7 @@ useEscapeClose(() => showRenameModal.value, () => closeRenameModal())
 }
 
 .card-menu-btn:hover {
-  background: rgba(31, 31, 31, 0.08);
+  background: light-dark(rgba(31, 31, 31, 0.08), rgba(255, 255, 255, 0.1));
   color: var(--text-primary);
 }
 
@@ -987,6 +988,15 @@ useEscapeClose(() => showRenameModal.value, () => closeRenameModal())
   .search-field {
     flex: 1;
     width: auto;
+    min-width: 0;
+  }
+
+  .search-field input {
+    min-width: 0;
+  }
+
+  .hero-actions > button {
+    flex-shrink: 0;
   }
 }
 

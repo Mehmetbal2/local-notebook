@@ -442,7 +442,7 @@ onMounted(() => {
   height: 34px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: #fff;
+  background: var(--bg-white);
   color: var(--text-secondary);
   padding: 0 9px;
   font-size: 13px;
@@ -457,7 +457,7 @@ onMounted(() => {
 
 .chips span {
   padding: 5px 10px;
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 999px;
   color: var(--text-secondary);
@@ -471,7 +471,7 @@ onMounted(() => {
   padding: 0 14px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: #fff;
+  background: var(--bg-white);
   color: var(--text-secondary);
   font-size: 13px;
   cursor: pointer;
@@ -485,12 +485,12 @@ onMounted(() => {
 
 .primary-btn {
   border-color: var(--primary-color);
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: #fff;
 }
 
 .primary-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 button:disabled {
@@ -507,7 +507,7 @@ button:disabled {
 
 .table-wrap {
   overflow-x: auto;
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 8px;
 }
@@ -521,7 +521,7 @@ table {
 th,
 td {
   padding: 11px 14px;
-  border-bottom: 1px solid #eef0f3;
+  border-bottom: 1px solid light-dark(#eef0f3, #46484a);
   text-align: left;
   font-size: 13px;
   white-space: nowrap;
@@ -531,7 +531,7 @@ th {
   color: var(--text-tertiary);
   font-size: 12px;
   font-weight: 600;
-  background: #fafafa;
+  background: light-dark(#fafafa, #1e1f24);
 }
 
 tr:last-child td {
@@ -609,7 +609,7 @@ tr:last-child td {
 }
 
 .diag-item {
-  background: #fff;
+  background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: 10px;
   padding: 10px 12px;
@@ -632,11 +632,11 @@ tr:last-child td {
 }
 
 .diag-item .ok {
-  color: #2e7d32;
+  color: light-dark(#2e7d32, #88d487);
 }
 
 .diag-item .bad {
-  color: #c62828;
+  color: light-dark(#c62828, #fda197);
 }
 
 .diag-logs {

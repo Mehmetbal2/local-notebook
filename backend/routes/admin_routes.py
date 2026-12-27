@@ -27,6 +27,7 @@ from schemas.admin import (
     AdminUserStatsTotals,
 )
 from services.usage_service import current_usage_date
+from utils.i18n import msg as ui_msg
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 logger = logging.getLogger("admin_routes")
@@ -54,7 +55,7 @@ def _serialize_user(user: User) -> AdminUserResponse:
 async def _get_user_or_404(db: AsyncSession, user_id: str) -> User:
     user = await db.get(User, user_id)
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ui_msg("user_not_found"))
     return user
 
 
@@ -236,11 +237,11 @@ async def create_user(
 ) -> AdminUserResponse:
     username = body.username.strip()
     if len(username) < 2:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Username must be at least 2 characters")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=ui_msg("username_too_short"))
 
     existing = await db.execute(select(User).where(User.username == username))
     if existing.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ui_msg("username_taken"))
 
     user = User(
         username=username,
@@ -265,7 +266,7 @@ async def list_usage(
     start = start_date or (today - timedelta(days=29))
     end = end_date or today
     if start > end:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="start_date must be before end_date")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=ui_msg("date_range_invalid"))
 
     query = (
         select(UserModelUsageDaily, User.username)
@@ -358,7 +359,7 @@ async def download_backup(
         logger.exception("Backup creation failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Backup failed: {exc}",
+            detail=ui_msg("backup_failed"),
         ) from exc
     return FileResponse(
         path=str(archive_path),
@@ -389,7 +390,7 @@ async def prepare_backup(
         logger.exception("Backup creation failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Backup failed: {exc}",
+            detail=ui_msg("backup_failed"),
         ) from exc
     token = register_download(archive_path)
     return {
@@ -410,7 +411,7 @@ async def download_prepared_backup(token: str) -> FileResponse:
     if archive_path is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="This download link has expired or was already used",
+            detail=ui_msg("download_link_expired"),
         )
     return FileResponse(
         path=str(archive_path),
@@ -439,7 +440,7 @@ async def restore_backup(
             if written > MAX_RESTORE_BYTES:
                 raise HTTPException(
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail="Backup archive is too large",
+                    detail=ui_msg("backup_too_large"),
                 )
             handle.write(chunk)
         handle.close()
@@ -452,7 +453,7 @@ async def restore_backup(
         logger.exception("Restore staging failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Restore failed: {exc}",
+            detail=ui_msg("restore_failed"),
         ) from exc
     finally:
         try:

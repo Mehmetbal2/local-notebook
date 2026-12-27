@@ -390,13 +390,13 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .select-all-checkbox.checked {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
 
 .select-all-checkbox.indeterminate {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
@@ -445,7 +445,7 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .file-checkbox.checked {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: white;
 }
@@ -461,7 +461,7 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .file-icon.audio {
-  color: #9333ea;
+  color: light-dark(#9333ea, #ccabfd);
 }
 
 .file-icon.document {
@@ -508,62 +508,62 @@ useEscapeClose(() => props.visible, () => handleClose())
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(199, 210, 254, 0.5) 0%, rgba(165, 180, 252, 0.5) 100%);
-  color: #4f46e5;
+  background: linear-gradient(135deg, light-dark(rgba(199, 210, 254, 0.5), rgba(39, 46, 82, 0.5)) 0%, rgba(165, 180, 252, 0.5) 100%);
+  color: light-dark(#4f46e5, #adb8fe);
   flex-shrink: 0;
 }
 
 .tool-info-icon.tool-objective-positioning {
-  background: linear-gradient(135deg, rgba(165, 243, 252, 0.55) 0%, rgba(103, 232, 249, 0.48) 100%);
-  color: #0e7490;
+  background: linear-gradient(135deg, light-dark(rgba(165, 243, 252, 0.55), rgba(0, 54, 59, 0.55)) 0%, light-dark(rgba(103, 232, 249, 0.48), rgba(0, 58, 65, 0.48)) 100%);
+  color: light-dark(#0e7490, #75cbea);
 }
 
 .tool-info-icon.tool-audience-profile {
-  background: linear-gradient(135deg, rgba(254, 240, 138, 0.55) 0%, rgba(253, 186, 116, 0.42) 100%);
-  color: #b45309;
+  background: linear-gradient(135deg, light-dark(rgba(254, 240, 138, 0.55), rgba(51, 44, 0, 0.55)) 0%, light-dark(rgba(253, 186, 116, 0.42), rgba(76, 44, 2, 0.42)) 100%);
+  color: light-dark(#b45309, #fea574);
 }
 
 .tool-info-icon.tool-comparative-analysis {
-  background: linear-gradient(135deg, rgba(199, 210, 254, 0.55) 0%, rgba(165, 180, 252, 0.48) 100%);
-  color: #4338ca;
+  background: linear-gradient(135deg, light-dark(rgba(199, 210, 254, 0.55), rgba(39, 46, 82, 0.55)) 0%, rgba(165, 180, 252, 0.48) 100%);
+  color: light-dark(#4338ca, #adb8fe);
 }
 
 .tool-info-icon.tool-content-summary {
-  background: linear-gradient(135deg, rgba(187, 247, 208, 0.58) 0%, rgba(134, 239, 172, 0.5) 100%);
-  color: #15803d;
+  background: linear-gradient(135deg, light-dark(rgba(187, 247, 208, 0.58), rgba(3, 55, 30, 0.58)) 0%, light-dark(rgba(134, 239, 172, 0.5), rgba(11, 60, 33, 0.5)) 100%);
+  color: light-dark(#15803d, #7cd591);
 }
 
 .tool-info-icon.tool-timeline {
-  background: linear-gradient(135deg, rgba(153, 246, 228, 0.55) 0%, rgba(94, 234, 212, 0.48) 100%);
-  color: #0f766e;
+  background: linear-gradient(135deg, light-dark(rgba(153, 246, 228, 0.55), rgba(0, 56, 48, 0.55)) 0%, light-dark(rgba(94, 234, 212, 0.48), rgba(0, 60, 52, 0.48)) 100%);
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .tool-info-icon.tool-mind-map {
-  background: linear-gradient(135deg, rgba(233, 213, 255, 0.58) 0%, rgba(216, 180, 254, 0.5) 100%);
-  color: #7e22ce;
+  background: linear-gradient(135deg, light-dark(rgba(233, 213, 255, 0.58), rgba(55, 38, 72, 0.58)) 0%, light-dark(rgba(216, 180, 254, 0.5), rgba(62, 42, 81, 0.5)) 100%);
+  color: light-dark(#7e22ce, #ccabfd);
 }
 
 .tool-info-icon.tool-flashcards {
-  background: linear-gradient(135deg, rgba(254, 205, 211, 0.58) 0%, rgba(253, 164, 175, 0.48) 100%);
-  color: #be123c;
+  background: linear-gradient(135deg, light-dark(rgba(254, 205, 211, 0.58), rgba(73, 34, 41, 0.58)) 0%, light-dark(rgba(253, 164, 175, 0.48), rgba(84, 37, 45, 0.48)) 100%);
+  color: light-dark(#be123c, #fda0a4);
 }
 
 .tool-info-icon.tool-quiz {
-  background: linear-gradient(135deg, rgba(147, 197, 253, 0.55) 0%, rgba(96, 165, 250, 0.48) 100%);
+  background: linear-gradient(135deg, light-dark(rgba(147, 197, 253, 0.55), rgba(24, 56, 89, 0.55)) 0%, rgba(96, 165, 250, 0.48) 100%);
   color: var(--primary-hover);
 }
 
 .tool-info-icon.tool-audio-overview {
-  background: linear-gradient(135deg, rgba(254, 215, 170, 0.6) 0%, rgba(251, 146, 60, 0.45) 100%);
-  color: #c2410c;
+  background: linear-gradient(135deg, light-dark(rgba(254, 215, 170, 0.6), rgba(69, 40, 0, 0.6)) 0%, rgba(251, 146, 60, 0.45) 100%);
+  color: light-dark(#c2410c, #ffa385);
 }
 
 .tool-info-icon.tool-custom-feature {
   background:
-    linear-gradient(135deg, rgba(20, 184, 166, 0.28) 0%, rgba(250, 204, 21, 0.34) 100%),
-    radial-gradient(circle at 85% 12%, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0) 34%);
+    linear-gradient(135deg, rgba(20, 184, 166, 0.28) 0%, light-dark(rgba(250, 204, 21, 0.34), rgba(63, 48, 0, 0.34)) 100%),
+    radial-gradient(circle at 85% 12%, light-dark(rgba(255, 255, 255, 0.68), rgba(30, 31, 36, 0.68)) 0%, light-dark(rgba(255, 255, 255, 0), rgba(30, 31, 36, 0)) 34%);
   border: 1px solid rgba(13, 148, 136, 0.28);
-  color: #0f766e;
+  color: light-dark(#0f766e, #79d0c6);
 }
 
 .tool-info-copy {
@@ -734,12 +734,12 @@ useEscapeClose(() => props.visible, () => handleClose())
 }
 
 .tool-config-btn.confirm {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
 }
 
 .tool-config-btn.confirm:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 .tool-config-btn.confirm:disabled {

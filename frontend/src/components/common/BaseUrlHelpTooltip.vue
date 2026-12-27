@@ -24,9 +24,9 @@
   width: 16px;
   height: 16px;
   padding: 0;
-  border: 1px solid #c7c7c0;
+  border: 1px solid light-dark(#c7c7c0, #484842);
   border-radius: 50%;
-  background: #fff;
+  background: var(--bg-white);
   color: var(--text-tertiary);
   font-size: 11px;
   font-weight: 700;
@@ -60,9 +60,9 @@
   display: none;
   width: min(360px, calc(100vw - 48px));
   padding: 12px 14px;
-  border: 1px solid #d8d8d2;
+  border: 1px solid light-dark(#d8d8d2, #484843);
   border-radius: 8px;
-  background: #fff;
+  background: var(--bg-white);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
   color: var(--text-primary);
   font-size: 12px;
@@ -80,9 +80,9 @@
   width: 8px;
   height: 8px;
   transform: translateY(-4px) rotate(45deg);
-  border-right: 1px solid #d8d8d2;
-  border-bottom: 1px solid #d8d8d2;
-  background: #fff;
+  border-right: 1px solid light-dark(#d8d8d2, #484843);
+  border-bottom: 1px solid light-dark(#d8d8d2, #484843);
+  background: var(--bg-white);
 }
 .tooltip-panel strong,
 .tooltip-panel span {

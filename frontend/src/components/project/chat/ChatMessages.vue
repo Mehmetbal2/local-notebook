@@ -103,10 +103,7 @@
         </div>
 
         <div v-else class="assistant-message">
-          <div
-            class="assistant-content"
-            :class="{ 'has-error': parseMessageContent(msg).hasError }"
-          >
+          <div class="assistant-content">
             <div
               v-for="(segment, segIndex) in getRenderedMessage(msg)"
               :key="segIndex"
@@ -127,7 +124,20 @@
             </div>
           </div>
 
-          <div v-if="shouldShowMessageActions(index)" class="message-actions">
+          <button
+            v-if="parseMessageContent(msg).hasError && isLastAssistantMessage(index) && !isStreaming && !isPreCompactMessage(index)"
+            type="button"
+            class="ask-again-btn"
+            @click="emit('regenerate-message', index)"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M1 4v6h6"></path>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+            </svg>
+            {{ $t('ui.askAgain') }}
+          </button>
+
+          <div v-if="shouldShowMessageActions(index) && hasAnswerText(msg)" class="message-actions">
             <button class="action-btn" :data-tooltip="$t('ui.copyPlainText')" @click="emit('copy-message-as-text', msg)">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -148,16 +158,6 @@
                 <path d="M15 3v5h5"></path>
                 <path d="M12 11v6"></path>
                 <path d="M9 14h6"></path>
-              </svg>
-            </button>
-            <button class="action-btn" disabled :data-tooltip="$t('ui.likeComingSoon')">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path>
-              </svg>
-            </button>
-            <button class="action-btn" disabled :data-tooltip="$t('ui.dislikeComingSoon')">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"></path>
               </svg>
             </button>
             <button
@@ -193,6 +193,16 @@
             <span v-else class="agent-role-label">{{ msg.agent_role === 'analysis' ? $t('ui.analysisAssistant') : $t('ui.assistantName') }}</span>
             <span class="message-time">{{ formatMessageTime(msg.created_at) }}</span>
           </div>
+        </div>
+      </div>
+
+      <!-- The answer to the last question never arrived (the app was closed, for example). -->
+      <div v-if="!isStreaming && !isExportSelectionMode && messages[messages.length - 1]?.role === 'user'" class="message assistant">
+        <div class="assistant-message unanswered">
+          <span>{{ $t('ui.questionUnanswered') }}</span>
+          <button type="button" class="ask-again-btn" @click="emit('regenerate-message', messages.length)">
+            {{ $t('ui.askAgain') }}
+          </button>
         </div>
       </div>
 
@@ -307,6 +317,12 @@ defineExpose({
 function handleEditingInput(event: Event) {
   emit('update:editingContent', (event.target as HTMLTextAreaElement).value)
   emit('auto-resize-edit-textarea')
+}
+
+/** Copying, saving and exporting make no sense for an answer that failed before any text. */
+function hasAnswerText(msg: Message): boolean {
+  const parsed = props.parseMessageContent(msg)
+  return !parsed.hasError || parsed.hasPartial
 }
 
 function regenerateTooltip(index: number, msg: Message): string {
@@ -454,7 +470,7 @@ function regenerateTooltip(index: number, msg: Message): string {
 }
 
 .custom-checkbox.checked {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
 }
 
@@ -540,7 +556,7 @@ function regenerateTooltip(index: number, msg: Message): string {
 }
 
 .user-action-btn:hover {
-  background: rgba(0, 0, 0, 0.05);
+  background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.07));
   color: var(--text-secondary);
 }
 
@@ -608,7 +624,7 @@ function regenerateTooltip(index: number, msg: Message): string {
 
 .edit-submit-btn {
   padding: 6px 14px;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border: none;
   border-radius: 6px;
   color: #fff;
@@ -618,7 +634,7 @@ function regenerateTooltip(index: number, msg: Message): string {
 }
 
 .edit-submit-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 .edit-submit-btn:disabled {
@@ -686,7 +702,7 @@ function regenerateTooltip(index: number, msg: Message): string {
 
 .message-actions .message-time {
   font-size: 12px;
-  color: #b0b0b0;
+  color: light-dark(#b0b0b0, #868686);
   margin-left: 8px;
 }
 
@@ -764,7 +780,7 @@ function regenerateTooltip(index: number, msg: Message): string {
   padding: 0 3px;
   margin: 0 1px;
   background: var(--primary-light, var(--info-soft));
-  color: var(--primary-color, #667eea);
+  color: var(--primary-color);
   border-radius: 7px;
   font-size: 9px;
   font-weight: 600;
@@ -812,13 +828,13 @@ function regenerateTooltip(index: number, msg: Message): string {
 }
 
 .assistant-content :deep(.inline-citation:hover) {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   transform: scale(1.15);
 }
 
 .assistant-content :deep(.inline-citation.active) {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   color: white;
   transform: scale(1.15);
   box-shadow: var(--focus-ring);
@@ -826,13 +842,13 @@ function regenerateTooltip(index: number, msg: Message): string {
 
 .assistant-content :deep(.inline-citation.disabled) {
   background: var(--border-color);
-  color: #9e9e9e;
+  color: light-dark(#9e9e9e, #888888);
   cursor: default;
   position: relative;
 }
 
 .assistant-content :deep(.inline-citation.disabled:hover) {
-  background: #d0d0d0;
+  background: light-dark(#d0d0d0, #323232);
   transform: none;
 }
 
@@ -866,7 +882,7 @@ function regenerateTooltip(index: number, msg: Message): string {
   left: 50%;
   transform: translateX(-50%) scale(0.9);
   border: 6px solid transparent;
-  border-top-color: rgba(30, 30, 30, 0.9);
+  border-top-color: light-dark(rgba(30, 30, 30, 0.9), rgba(90, 94, 102, 0.9));
   opacity: 0;
   visibility: hidden;
   transition: all 0.2s ease;
@@ -1025,7 +1041,7 @@ function regenerateTooltip(index: number, msg: Message): string {
   border-radius: 4px;
   font-family: 'SF Mono', Consolas, monospace;
   font-size: 0.9em;
-  color: #c53030;
+  color: light-dark(#c53030, #fea198);
 }
 
 .markdown-body :deep(pre) {
@@ -1088,12 +1104,12 @@ function regenerateTooltip(index: number, msg: Message): string {
 }
 
 .assistant-content :deep(.inline-citation.image-citation) {
-  background: linear-gradient(135deg, #e8f5e9 0%, #c8e6c9 100%);
+  background: linear-gradient(135deg, light-dark(#e8f5e9, #242e25) 0%, light-dark(#c8e6c9, #1d371f) 100%);
   border: 1px solid #81c784;
 }
 
 .assistant-content :deep(.inline-citation.image-citation:hover) {
-  background: linear-gradient(135deg, #c8e6c9 0%, #a5d6a7 100%);
+  background: linear-gradient(135deg, light-dark(#c8e6c9, #1d371f) 0%, light-dark(#a5d6a7, #1a3e1d) 100%);
   border-color: #66bb6a;
 }
 
@@ -1103,7 +1119,7 @@ function regenerateTooltip(index: number, msg: Message): string {
   padding: 0 5px;
   gap: 2px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--info-soft) 0%, #bbdefb 100%);
+  background: linear-gradient(135deg, var(--info-soft) 0%, light-dark(#bbdefb, #13334b) 100%);
   border: 1px solid #64b5f6;
   position: relative;
 }
@@ -1121,13 +1137,40 @@ function regenerateTooltip(index: number, msg: Message): string {
 }
 
 .assistant-content :deep(.inline-citation.web-citation:hover) {
-  background: linear-gradient(135deg, #bbdefb 0%, #90caf9 100%);
+  background: linear-gradient(135deg, light-dark(#bbdefb, #13334b) 0%, light-dark(#90caf9, #0e3957) 100%);
   border-color: #42a5f5;
 }
 
-.assistant-content.has-error {
-  border-left: 3px solid #f59e0b;
-  padding-left: 12px;
+.ask-again-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-white);
+  color: var(--primary-color);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ask-again-btn:hover {
+  background: var(--bg-hover);
+}
+
+.unanswered {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.unanswered .ask-again-btn {
+  margin-top: 0;
 }
 
 .assistant-content :deep(.error-placeholder) {
@@ -1148,15 +1191,15 @@ function regenerateTooltip(index: number, msg: Message): string {
 }
 
 .assistant-content :deep(.system-hint.warning) {
-  background-color: #fef3c7;
-  border: 1px solid #fbbf24;
-  color: #92400e;
+  background-color: light-dark(#fef3c7, #342a00);
+  border: 1px solid light-dark(#fbbf24, #57451f);
+  color: light-dark(#92400e, #fda57b);
 }
 
 .assistant-content :deep(.system-hint.error) {
   background-color: var(--error-soft);
   border: 1px solid #f87171;
-  color: #991b1b;
+  color: light-dark(#991b1b, #fda197);
 }
 
 .assistant-content :deep(.system-hint .hint-icon) {
@@ -1174,8 +1217,8 @@ function regenerateTooltip(index: number, msg: Message): string {
 }
 
 .action-btn.error-retry:hover:not(:disabled) {
-  background-color: #fef3c7;
-  color: #d97706;
+  background-color: light-dark(#fef3c7, #342a00);
+  color: light-dark(#d97706, #fca864);
 }
 
 .unsourced-badge {

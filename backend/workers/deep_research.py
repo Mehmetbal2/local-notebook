@@ -13,6 +13,7 @@ import re
 import time
 from datetime import datetime, timezone
 
+from utils.errors import UserFacingError, user_error_message
 from utils.i18n import msg as ui_msg, set_language as set_ui_language
 
 logger = logging.getLogger("workers.deep_research")
@@ -159,7 +160,6 @@ async def _gather_round(
 ) -> int:
     """Search, pick and read new sources for the given sub-questions. Returns how many were added."""
     from routes.web_source_routes import WebSourceItem, _fetch_source
-    from services import open_access as oa
     from services import searxng_client as sx
     from services.web_discovery import annotate_access, gather_candidates
 
@@ -347,7 +347,7 @@ async def deep_research_task(ctx: dict, feature_id: str, output_language: str | 
                 subs[idx]["queries"] = subs[idx]["queries"] + queries
 
         if not sources:
-            raise RuntimeError(ui_msg("research_no_sources"))
+            raise UserFacingError(ui_msg("research_no_sources"))
 
         # Keep what was read, so a failed report can be written again without searching.
         await _set_progress(
@@ -356,7 +356,7 @@ async def deep_research_task(ctx: dict, feature_id: str, output_language: str | 
         )
         markdown = (await _write_report(topic, subs, sources, language, user_id)).strip()
         if not markdown:
-            raise RuntimeError(ui_msg("research_report_failed"))
+            raise UserFacingError(ui_msg("research_report_failed"))
 
         title = topic[:120]
         lines = markdown.splitlines()
@@ -416,7 +416,7 @@ async def deep_research_task(ctx: dict, feature_id: str, output_language: str | 
         if isinstance(exc, sx.SearxngError) and exc.code == "unreachable":
             message = ui_msg("searxng_cannot_connect", url=await config.resolve_searxng_url())
         else:
-            message = str(exc) or ui_msg("unknown_error")
+            message = user_error_message(exc)
         logger.exception(f"[deep research {feature_id[:8]}] failed")
         async with session_factory() as db:
             feature = await db.get(Feature, feature_id)

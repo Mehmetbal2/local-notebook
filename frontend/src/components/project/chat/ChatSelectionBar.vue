@@ -97,7 +97,7 @@ const emit = defineEmits<{
 
 .selection-export-btn {
   padding: 6px 16px;
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border: none;
   border-radius: 6px;
   color: #fff;
@@ -107,7 +107,7 @@ const emit = defineEmits<{
 }
 
 .selection-export-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 .selection-export-btn:disabled {
