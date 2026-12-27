@@ -19,7 +19,8 @@ import sys
 import threading
 import time
 import traceback
-from typing import Any, Callable, Optional
+from typing import Any, BinaryIO, Callable, Optional
+from utils import win_job
 from utils.errors import UserFacingError
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,10 @@ PARSER_TIMEOUT_SECONDS = _env_int("PARSER_TIMEOUT_SECONDS", 1800)
 PARSER_ISOLATION = os.getenv("PARSER_ISOLATION", "1").strip().lower() not in ("0", "false", "no", "off")
 
 _POLL_SECONDS = 0.1
+# Windows cannot hand an extra pipe to a child (no pass_fds): the result comes back on its stdout.
+USE_STDOUT_CHANNEL = os.name == "nt"
+# Exit codes of a Windows process that ran out of memory (STATUS_NO_MEMORY, STATUS_COMMITMENT_LIMIT).
+_WINDOWS_OUT_OF_MEMORY = (0xC0000017, 0xC000012D)
 
 
 class ParserLimitExceeded(UserFacingError):
@@ -70,9 +75,27 @@ def _rss_bytes(pid: int) -> Optional[int]:
         return None
 
 
+def _claim_stdout() -> int:
+    """Keep the original stdout for the result and point fd 1 at stderr,
+    so that nothing the parser prints lands in the middle of the result."""
+    sys.stdout.flush()
+    result_fd = os.dup(1)
+    try:
+        os.dup2(2, 1)
+    except OSError:  # no usable stderr
+        sink = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(sink, 1)
+        os.close(sink)
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt.setmode(result_fd, os.O_BINARY)
+    return result_fd
+
+
 def _child_main() -> None:
     """Entry point of the child: read (func, args, memory) from stdin, write the outcome to the result pipe."""
-    result_fd = int(sys.argv[1])
+    result_fd = _claim_stdout() if sys.argv[1] == "stdout" else int(sys.argv[1])
     func, args, memory_bytes = pickle.loads(sys.stdin.buffer.read())
     try:
         import resource
@@ -106,6 +129,49 @@ def _rebuild_error(module: str, name: str, message: str) -> BaseException:
     return RuntimeError(message)
 
 
+def _start_child() -> tuple[subprocess.Popen, BinaryIO]:
+    """Start the child process; return it with the stream its result arrives on."""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p and os.path.isdir(p))
+    command = [sys.executable, "-c", "from workers.parsers.isolation import _child_main; _child_main()"]
+
+    if USE_STDOUT_CHANNEL:
+        if os.name == "nt":
+            env["PYTHONIOENCODING"] = "utf-8"
+            # In a virtual environment python.exe is only a launcher that starts the real
+            # interpreter as a second process. Start that one directly (as multiprocessing
+            # does), so that the limits and kill() act on the process that parses.
+            base = getattr(sys, "_base_executable", None)
+            if base and os.path.normcase(base) != os.path.normcase(sys.executable):
+                command[0] = base
+                env["__PYVENV_LAUNCHER__"] = sys.executable
+        process = subprocess.Popen(
+            command + ["stdout"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            env=env,
+            cwd=os.getcwd(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return process, process.stdout
+
+    read_fd, write_fd = os.pipe()
+    try:
+        process = subprocess.Popen(
+            command + [str(write_fd)],
+            stdin=subprocess.PIPE,
+            pass_fds=(write_fd,),
+            env=env,
+            cwd=os.getcwd(),
+        )
+    except BaseException:
+        os.close(read_fd)
+        raise
+    finally:
+        os.close(write_fd)
+    return process, os.fdopen(read_fd, "rb")
+
+
 def run_isolated(
     func: Callable[..., Any],
     *args: Any,
@@ -127,31 +193,22 @@ def run_isolated(
     """
     from utils.i18n import msg as ui_msg
 
-    if not PARSER_ISOLATION or os.name != "posix":
+    if not PARSER_ISOLATION:
         return func(*args)
     memory_bytes = (memory_mb or PARSER_MAX_MEMORY_MB) * 1024 * 1024
     limit_seconds = timeout or PARSER_TIMEOUT_SECONDS
     deadline = time.monotonic() + limit_seconds
     payload = pickle.dumps((func, args, memory_bytes), protocol=pickle.HIGHEST_PROTOCOL)
 
-    env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p and os.path.isdir(p))
-    read_fd, write_fd = os.pipe()
-    try:
-        process = subprocess.Popen(
-            [sys.executable, "-c", "from workers.parsers.isolation import _child_main; _child_main()", str(write_fd)],
-            stdin=subprocess.PIPE,
-            pass_fds=(write_fd,),
-            env=env,
-            cwd=os.getcwd(),
-        )
-    finally:
-        os.close(write_fd)
+    process, result_stream = _start_child()
+    # The child waits for its input, so the Windows cap is in place before it parses anything.
+    # Like RLIMIT_AS above it is a backstop with headroom; the loop below enforces the limit.
+    job = win_job.limit_process(int(process._handle), memory_bytes * 2) if os.name == "nt" else None
 
     received: dict = {}
 
     def read_result() -> None:
-        with os.fdopen(read_fd, "rb") as source:
+        with result_stream as source:
             received["data"] = source.read()
 
     def write_input() -> None:
@@ -174,7 +231,7 @@ def run_isolated(
         if stop is not None and stop.is_set():
             reason = "stopped"
             break
-        rss = _rss_bytes(process.pid)
+        rss = win_job.working_set(int(process._handle)) if os.name == "nt" else _rss_bytes(process.pid)
         if rss is not None and rss > memory_bytes:
             reason = "memory"
             break
@@ -191,6 +248,8 @@ def run_isolated(
             process.kill()
     process.wait()
     reader.join(5)
+    if job:
+        win_job.close_job(job)
 
     if reason is None:
         data = received.get("data") or b""
@@ -201,7 +260,7 @@ def run_isolated(
             if status == "error":
                 raise _rebuild_error(*result)
             reason = "memory"
-        elif process.returncode in (-signal.SIGKILL, 137):
+        elif process.returncode in (-getattr(signal, "SIGKILL", 9), 137, *_WINDOWS_OUT_OF_MEMORY):
             reason = "memory"  # killed by the system, usually for memory
         else:
             logger.warning("Parser process exited with code %s and no result", process.returncode)

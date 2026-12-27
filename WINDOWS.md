@@ -73,9 +73,12 @@ web araması olmadan çalışır. Kapatmak için `.env` dosyasına `LOCAL_NOTEBO
 
 ## Notlar
 
-- Güvenlik: Linux ve macOS'ta belgeler, bellek ve süre sınırı olan ayrı bir süreçte ayrıştırılır
-  (bozuk ya da kötü niyetli dosyalara karşı ek bir koruma). Windows'ta bu katman yoktur;
-  ayrıştırma uygulamanın kendi içinde yapılır. Yalnızca güvendiğiniz dosyaları yükleyin.
+- Güvenlik: Belgeler, bellek ve süre sınırı olan ayrı bir süreçte ayrıştırılır; bozuk ya da aşırı
+  ağır bir dosya yalnızca kendi yüklemesini başarısız kılar. Sınırlar `.env` içinden değiştirilebilir:
+  `PARSER_MAX_MEMORY_MB` (varsayılan 2048), `PARSER_TIMEOUT_SECONDS` (varsayılan 1800).
+  Başlatıcı korumanın çalıştığını dener; sonuç `local-notebook-data\logs\isolation_check.log`
+  dosyasına yazılır. Koruma süreci hiç çalışmazsa uyarı gösterilir ve belgeler korumasız, eskisi gibi
+  işlenir.
 
 - Portlar `.env` içinde (`FRONTEND_PORT`, `BACKEND_PORT`). Bir port başka bir programdaysa
   (ör. llama.cpp'nin llama-server'ı da 8080'i kullanır) başlatıcı programın adını söyler, boş bir

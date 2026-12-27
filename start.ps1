@@ -831,6 +831,31 @@ function Build-FrontendBundle([string]$Node) {
     throw 'Arayüz derlenemedi (yukarıdaki iletilere bakın).'
 }
 
+# Belge ayrıştırma korumasının (ayrı süreç, bellek ve süre sınırı) bu bilgisayarda çalıştığını
+# dener. Başarılı olunca koruma kodu değişene kadar yeniden denenmez.
+function Test-ParserIsolation {
+    if (@('0', 'false', 'no', 'off') -contains "$($env:PARSER_ISOLATION)".Trim().ToLowerInvariant()) { return }
+    $files = @('backend\workers\parsers\isolation.py', 'backend\utils\win_job.py', 'backend\scripts\isolation_check.py') |
+        ForEach-Object { Join-Path $Root $_ }
+    $hash = Get-FilesHash $files
+    $stamp = Join-Path $VenvDir '.isolation-check'
+    if (Test-Stamp $stamp $hash) { return }
+    Write-Step 'Belge koruması deneniyor...'
+    $log = Join-Path $LogDir 'isolation_check.log'
+    Push-Location -LiteralPath (Join-Path $Root 'backend')
+    try { $ok = Test-NativeQuiet $Python @('-m', 'scripts.isolation_check', $log) } finally { Pop-Location }
+    if ($ok) {
+        Set-Stamp $stamp $hash
+        Write-Host 'Belge koruması çalışıyor.' -ForegroundColor Green
+    } elseif ($LASTEXITCODE -eq 2) {
+        Write-Warn "Belge korumasının sınırlarından biri uygulanamadı (ayrıntı: $log)."
+    } else {
+        # Ayrı süreç hiç çalışmıyorsa belge yükleme de çalışmaz; bu açılışta eski davranışa dönülür.
+        $env:PARSER_ISOLATION = '0'
+        Write-Warn "Belge koruması çalışmadı ve kapatıldı; belgeler eskisi gibi işlenecek (ayrıntı: $log)."
+    }
+}
+
 function Start-Services([string[]]$Flags) {
     $detach = $false; $build = $false; $forceEmbedding = $false
     $reloadSearxng = $false
@@ -844,6 +869,7 @@ function Start-Services([string[]]$Flags) {
     }
 
     $node = Install-All $false
+    Test-ParserIsolation
     $withEmbedding = Test-EmbeddingEnabled $forceEmbedding
     if ($withEmbedding) {
         Install-PythonEnv $true
