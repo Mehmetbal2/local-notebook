@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import binascii
 import html as html_lib
@@ -108,10 +107,10 @@ class HtmlParser(BaseParser):
         file_id: Optional[str] = None,
         db=None,
     ) -> ParseResult:
-        from .isolation import run_isolated
+        from .isolation import run_isolated_async
 
         # In a child process with a memory and time limit: see isolation.py.
-        return await asyncio.to_thread(run_isolated, parse_file, file_path, file_id)
+        return await run_isolated_async(parse_file, file_path, file_id)
 
     # ---------- top-level parsing ----------
 

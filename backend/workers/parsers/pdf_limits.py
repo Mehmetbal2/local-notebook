@@ -291,6 +291,50 @@ def isolated_page_count(file_path: str) -> int:
         return 0
 
 
+async def page_count_async(file_path: str) -> int:
+    """isolated_page_count for coroutines; the child process stops when the caller is cancelled."""
+    from .isolation import run_isolated_async
+
+    try:
+        return await run_isolated_async(count_pages, file_path, timeout=300)
+    except Exception as exc:
+        logger.warning("PDF page count failed: %s", exc)
+        return 0
+
+
+WEB_PDF_MEMORY_MB = 1024
+WEB_PDF_TIMEOUT_SECONDS = 60
+WEB_PDF_PROCESSES = 3
+
+
+def _web_pdf_text(data: bytes, max_pages: int, max_chars: int) -> str:
+    return extract_plain_text(data, max_pages=max_pages, max_chars=max_chars)
+
+
+async def web_pdf_text(data: bytes, *, max_pages: int, max_chars: int) -> str:
+    """extract_plain_text for a PDF that a web server sent, in the limited child process.
+
+    The page budget covers what pages draw, not every other compressed object MuPDF may
+    unpack (embedded fonts, for example). Here a crafted search result can at most end its
+    own process. Any failure yields "", so the search result keeps its short description.
+    """
+    from utils.loop_slots import loop_slots
+
+    from .isolation import run_isolated_async
+
+    if not data:
+        return ""
+    try:
+        async with loop_slots("web-pdf", WEB_PDF_PROCESSES):
+            return await run_isolated_async(
+                _web_pdf_text, data, max_pages, max_chars,
+                memory_mb=WEB_PDF_MEMORY_MB, timeout=WEB_PDF_TIMEOUT_SECONDS,
+            )
+    except Exception as exc:
+        logger.info("PDF from the web was not read: %s", exc)
+        return ""
+
+
 def extract_plain_text(
     data: bytes,
     *,

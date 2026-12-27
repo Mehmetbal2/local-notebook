@@ -2,6 +2,13 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'
 
+// The same headers as nginx.conf: no other site may show the app inside its own page.
+const headers = {
+  'Content-Security-Policy': "frame-ancestors 'self'",
+  'X-Frame-Options': 'SAMEORIGIN',
+  'X-Content-Type-Options': 'nosniff',
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue()],
@@ -10,7 +17,9 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src')
     }
   },
+  preview: { headers },
   server: {
+    headers,
     proxy: {
       // xfwd adds X-Forwarded-For, so the backend (which trusts it only from this
       // machine) sees each user's own address, e.g. for the sign-in attempt limit.

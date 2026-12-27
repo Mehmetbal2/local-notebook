@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import logging
 import os
@@ -53,12 +52,12 @@ class PDFParser(BaseParser):
 
         # auto: local for PDFs with a text layer, OCR for scans; local is also the
         # fallback when no OCR service is configured.
-        from .isolation import ParserLimitExceeded, run_isolated
+        from .isolation import ParserLimitExceeded, run_isolated_async
         from .pdf_limits import PdfTooLarge
         from .pymupdf_parser import has_text_layer
 
         try:
-            text_layer, _ = await asyncio.to_thread(run_isolated, has_text_layer, file_path)
+            text_layer, _ = await run_isolated_async(has_text_layer, file_path)
         except (PdfTooLarge, ParserLimitExceeded):
             raise  # a document over the size limits is not sent anywhere else
         except RuntimeError:
@@ -77,12 +76,12 @@ class PDFParser(BaseParser):
         return await self._parse_with_ocr(file_path, base_url, model, api_key)
 
     async def _parse_locally(self, file_path: str, file_id: str | None) -> ParseResult:
-        from .isolation import run_isolated
+        from .isolation import run_isolated_async
         from .pymupdf_parser import parse_file
 
         image_dir = Path(file_path).parent / "images" / file_id if file_id else None
         # In a child process with a memory and time limit: see isolation.py.
-        result = await asyncio.to_thread(run_isolated, parse_file, file_path, image_dir)
+        result = await run_isolated_async(parse_file, file_path, image_dir)
         if not result.blocks:
             raise UserFacingError(ui_msg("pdf_no_text"))
         return result
@@ -458,7 +457,7 @@ class PDFParser(BaseParser):
         return "\n".join(md_rows)
 
     async def _get_pdf_page_count(self, file_path: str) -> int:
-        from .pdf_limits import isolated_page_count
+        from .pdf_limits import page_count_async
 
         # pypdf runs in the memory- and time-limited child process (see isolation.py).
-        return await asyncio.to_thread(isolated_page_count, file_path)
+        return await page_count_async(file_path)

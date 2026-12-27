@@ -143,10 +143,10 @@ async def _follow_up_queries(
     return result[:3]
 
 
-def _pdf_text(data: bytes) -> str:
-    from workers.parsers.pdf_limits import extract_plain_text
+async def _pdf_text(data: bytes) -> str:
+    from workers.parsers.pdf_limits import web_pdf_text
 
-    return extract_plain_text(data, max_pages=PDF_MAX_PAGES, max_chars=PDF_MAX_TEXT_CHARS)
+    return await web_pdf_text(data, max_pages=PDF_MAX_PAGES, max_chars=PDF_MAX_TEXT_CHARS)
 
 
 async def _gather_round(
@@ -206,7 +206,7 @@ async def _gather_round(
             except Exception as exc:
                 logger.info(f"deep research could not read {cand['url']}: {exc}")
                 return None
-        text = await asyncio.to_thread(_pdf_text, page.pdf_bytes or b"") if page.is_pdf else page.text
+        text = await _pdf_text(page.pdf_bytes or b"") if page.is_pdf else page.text
         if len(text or "") < (80 if info.get("abstract_only") else MIN_SOURCE_TEXT):
             return None
         focus = " ".join([subs[sub_index]["question"], *subs[sub_index]["queries"], topic])

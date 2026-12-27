@@ -1,5 +1,8 @@
+import logging
 import os
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BACKEND_DIR.parent
@@ -135,7 +138,20 @@ def resolve_stored_path(
             return (get_upload_dir() / project_id / file_name).as_posix()
         return ""
 
-    raw_str = str(stored_path).strip().replace("\\", "/")
+    raw_str = str(stored_path).strip()
+    if "\\" in raw_str:
+        # Paths written on Windows use backslashes. Elsewhere a backslash can be part of a
+        # file's own name, so an existing file with exactly this name is what was meant.
+        for base in (PROJECT_ROOT, get_data_dir(), get_upload_dir(), BACKEND_DIR):
+            literal = base / raw_str
+            if literal.is_file():
+                return literal.as_posix()
+        raw_str = raw_str.replace("\\", "/")
+    if ".." in raw_str.split("/"):
+        # The app never stores such a path. Following it would leave the project's folder and
+        # let a file name reach another user's documents or the app's own files.
+        logger.warning("Refused a stored file path that points outside its folder")
+        return (get_upload_dir() / ".refused").as_posix()
     candidate = Path(raw_str)
 
     # 1. Relative path -> resolve against PROJECT_ROOT, then DATA_DIR, then UPLOAD_DIR

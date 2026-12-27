@@ -133,7 +133,7 @@ class WebSearchTool(CallableTool2[WebSearchParams]):
                 logger.debug(f"page not read ({hit.url}): {exc}")
                 return ""
             if page.is_pdf:
-                return await asyncio.to_thread(_pdf_text, page.pdf_bytes or b"", query)
+                return await _pdf_text(page.pdf_bytes or b"", query)
             return sx.relevant_excerpt(page.text, query, EXCERPT_CHARS) if page.text else ""
 
         texts = await asyncio.gather(*(read(h) for h in hits[:SEARXNG_PAGES_TO_READ]))
@@ -154,10 +154,10 @@ class WebSearchTool(CallableTool2[WebSearchParams]):
         return ToolOk(output=json.dumps(results, ensure_ascii=False))
 
 
-def _pdf_text(data: bytes, query: str) -> str:
+async def _pdf_text(data: bytes, query: str) -> str:
     """Relevant text from the first pages of a PDF search hit."""
     from services.searxng_client import relevant_excerpt
-    from workers.parsers.pdf_limits import extract_plain_text
+    from workers.parsers.pdf_limits import web_pdf_text
 
-    text = extract_plain_text(data, max_pages=12, max_chars=PDF_MAX_TEXT_CHARS)
+    text = await web_pdf_text(data, max_pages=12, max_chars=PDF_MAX_TEXT_CHARS)
     return relevant_excerpt(text, query, EXCERPT_CHARS) if text else ""

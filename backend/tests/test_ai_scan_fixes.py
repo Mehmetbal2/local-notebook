@@ -822,8 +822,8 @@ class SixthRoundTests(unittest.TestCase):
         data = doc.tobytes()
         self.assertIn("Sayfa 2 kaynak metni", extract_plain_text(data, max_pages=12, max_chars=10_000))
         self.assertEqual(len(extract_plain_text(data, max_pages=12, max_chars=10)), 10)
-        self.assertIn("kaynak", web_search._pdf_text(data, "kaynak"))
-        self.assertIn("Sayfa 0", deep_research._pdf_text(data))
+        self.assertIn("kaynak", asyncio.run(web_search._pdf_text(data, "kaynak")))
+        self.assertIn("Sayfa 0", asyncio.run(deep_research._pdf_text(data)))
 
         bomb = self._doc_with_content(b"BT /helv 11 Tf 72 700 Td (A) Tj ET\n" + b" " * (9 * 1024 * 1024))
         self.assertEqual(extract_plain_text(bomb.tobytes(deflate=True), max_pages=12, max_chars=10_000), "")

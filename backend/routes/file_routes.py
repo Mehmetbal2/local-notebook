@@ -275,7 +275,9 @@ async def upload_file(
 ) -> FileResponse:
     await require_project(db, project_id, current_user)
 
-    clean_filename = unicodedata.normalize("NFC", Path(file.filename or "document.txt").name)
+    # A backslash separates folders on Windows, so the name is what follows the last one.
+    sent_name = (file.filename or "").replace("\\", "/")
+    clean_filename = unicodedata.normalize("NFC", Path(sent_name).name or "document.txt")
     ext = Path(clean_filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(

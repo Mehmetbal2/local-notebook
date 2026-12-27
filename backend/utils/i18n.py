@@ -270,6 +270,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "session_not_found": {"tr": "Sohbet bulunamadı", "en": "Session not found", "zh": "会话不存在"},
     "report_not_found": {"tr": "Rapor bulunamadı", "en": "Workflow not found", "zh": "报告不存在"},
     "username_too_short": {"tr": "Kullanıcı adı en az 2 karakter olmalı", "en": "Username must be at least 2 characters", "zh": "用户名至少需要 2 个字符"},
+    "password_too_long": {"tr": "Parola çok uzun (en çok 72 bayt)", "en": "The password is too long (at most 72 bytes)", "zh": "密码过长（最多 72 字节）"},
     "username_taken": {"tr": "Bu kullanıcı adı zaten kullanılıyor", "en": "Username already exists", "zh": "用户名已存在"},
     "date_range_invalid": {"tr": "Başlangıç tarihi bitiş tarihinden önce olmalı", "en": "start_date must be before end_date", "zh": "开始日期必须早于结束日期"},
     "download_link_expired": {"tr": "Bu indirme bağlantısının süresi doldu ya da bağlantı kullanıldı", "en": "This download link has expired or was already used", "zh": "下载链接已过期或已被使用"},

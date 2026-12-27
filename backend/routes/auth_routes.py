@@ -2,7 +2,6 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import jwt
@@ -26,6 +25,7 @@ from dependencies.database import get_db
 from models.user import User
 from utils.login_throttle import login_throttle
 from utils.time import utc_isoformat
+from utils.usernames import find_user
 from utils.i18n import msg as ui_msg
 
 # Compared against when the user name does not exist, so a wrong user name costs the
@@ -98,8 +98,7 @@ async def login(
             headers={"Retry-After": str(wait)},
         )
 
-    result = await db.execute(select(User).where(User.username == username))
-    user = result.scalar_one_or_none()
+    user = await find_user(db, username)
     # bcrypt is slow on purpose; run it off the event loop so sign-ins cannot stall other requests.
     ok = await asyncio.to_thread(
         _check_password, form.password, user.password_hash if user else _DUMMY_PASSWORD_HASH

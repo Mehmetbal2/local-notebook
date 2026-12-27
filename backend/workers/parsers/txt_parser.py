@@ -1,4 +1,3 @@
-import asyncio
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -126,11 +125,11 @@ class TxtParser(BaseParser):
         return [".txt", ".md", ".markdown"]
 
     async def parse(self, file_path: str) -> ParseResult:
-        from .isolation import run_isolated
+        from .isolation import run_isolated_async
 
         # In a child process with a memory and time limit (see isolation.py); this
         # also keeps block building off the event loop.
-        return await asyncio.to_thread(run_isolated, parse_file, file_path)
+        return await run_isolated_async(parse_file, file_path)
 
     def _parse_sync(self, file_path: str) -> ParseResult:
         text = read_text_file(file_path)

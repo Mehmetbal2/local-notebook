@@ -453,12 +453,16 @@ case "$CMD" in
     shift || true
     tail "$@" "$LOG_DIR/backend.log" "$LOG_DIR/frontend.log"
     ;;
+  reset-password)
+    shift || true
+    exec "$PYTHON_BIN" "$PROJECT_ROOT/backend/scripts/reset_password.py" "$@"
+    ;;
   docker)
     shift || true
     exec docker compose "$@"
     ;;
   *)
-    echo "Usage: ./start.sh [up [-d] [--build] [--with-embedding] | down | restart | status | logs [-f]]"
+    echo "Usage: ./start.sh [up [-d] [--build] [--with-embedding] | down | restart | status | logs [-f] | reset-password [user]]"
     exit 1
     ;;
 esac

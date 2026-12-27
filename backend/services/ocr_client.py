@@ -88,10 +88,10 @@ def _safe_file_stem(file_path: str) -> str:
 
 
 async def _get_pdf_page_count(file_path: str) -> int:
-    from workers.parsers.pdf_limits import isolated_page_count
+    from workers.parsers.pdf_limits import page_count_async
 
     # pypdf runs in the memory- and time-limited child process (see isolation.py).
-    return await asyncio.to_thread(isolated_page_count, file_path)
+    return await page_count_async(file_path)
 
 
 def _write_pdf_chunk(file_path: str, output_dir: str, start: int, end: int) -> str:
@@ -110,9 +110,9 @@ def _write_pdf_chunk(file_path: str, output_dir: str, start: int, end: int) -> s
 
 async def _split_one_chunk(file_path: str, output_dir: str, start: int, end: int) -> str:
     """One page chunk, written in the memory- and time-limited child process."""
-    from workers.parsers.isolation import run_isolated
+    from workers.parsers.isolation import run_isolated_async
 
-    return await asyncio.to_thread(run_isolated, _write_pdf_chunk, file_path, output_dir, start, end)
+    return await run_isolated_async(_write_pdf_chunk, file_path, output_dir, start, end)
 
 
 def _markdown_page_to_content_list(page_text: str, page_idx: int) -> list[dict]:

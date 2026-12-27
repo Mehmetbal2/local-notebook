@@ -28,6 +28,7 @@ from schemas.admin import (
 )
 from services.usage_service import current_usage_date
 from utils.i18n import msg as ui_msg
+from utils.usernames import username_taken
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 logger = logging.getLogger("admin_routes")
@@ -229,6 +230,12 @@ async def user_stats(
     return AdminUserStatsResponse(period_days=days, rows=rows, totals=totals)
 
 
+def _check_password_size(password: str) -> None:
+    """bcrypt refuses more than 72 bytes; letters such as "ş" take two."""
+    if len(password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=ui_msg("password_too_long"))
+
+
 @router.post("/users", response_model=AdminUserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     body: AdminUserCreate,
@@ -239,10 +246,10 @@ async def create_user(
     if len(username) < 2:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=ui_msg("username_too_short"))
 
-    existing = await db.execute(select(User).where(User.username == username))
-    if existing.scalar_one_or_none():
+    if await username_taken(db, username):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ui_msg("username_taken"))
 
+    _check_password_size(body.password)
     user = User(
         username=username,
         password_hash=hash_password(body.password),
@@ -336,6 +343,7 @@ async def reset_user_password(
     _: User = Depends(get_current_admin),
 ) -> dict:
     user = await _get_user_or_404(db, user_id)
+    _check_password_size(body.new_password)
     user.password_hash = hash_password(body.new_password)
     user.updated_at = datetime.now(timezone.utc)
     await db.commit()

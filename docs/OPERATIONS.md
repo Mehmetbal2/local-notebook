@@ -46,6 +46,10 @@ re-indexed; the vector copy is retried with a clear error if a segment changes m
   written to `local-notebook-data/admin_password.txt` (owner-only, `0600`). Read it,
   sign in, then delete the file. Set a strong `ADMIN_PASSWORD` to choose it yourself.
   An existing account still using `admin` is rotated on the next start.
+- **Forgotten password.** An admin resets other users' passwords on the User management page.
+  For the admin account itself run `./start.sh reset-password` (or `reset-password <user>`) on
+  the computer that runs the app. It asks for the new password, works while the app is
+  running and signs that account out everywhere. No data is touched.
 - **JWT secret.** A missing or placeholder `SECRET_KEY` is replaced by a persistent key
   at `local-notebook-data/secret_key` (`0600`). Changing the key signs everyone out once.
 - **CORS.** Only `localhost`, `127.0.0.1`, `[::1]` and private LAN addresses are accepted,

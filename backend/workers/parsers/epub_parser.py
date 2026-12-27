@@ -1,4 +1,3 @@
-import asyncio
 import posixpath
 import re
 import zipfile
@@ -33,10 +32,10 @@ class EpubParser(BaseParser):
         return [".epub"]
 
     async def parse(self, file_path: str) -> ParseResult:
-        from .isolation import run_isolated
+        from .isolation import run_isolated_async
 
         # In a child process with a memory and time limit: see isolation.py.
-        return await asyncio.to_thread(run_isolated, parse_file, file_path)
+        return await run_isolated_async(parse_file, file_path)
 
     def _parse_sync(self, file_path: str) -> ParseResult:
         import ebooklib

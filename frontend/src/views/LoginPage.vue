@@ -75,6 +75,13 @@
             <span v-if="loading" class="spinner" aria-hidden="true"></span>
             {{ loading ? $t('ui.loggingIn') : $t('ui.logIn') }}
           </button>
+
+          <details class="forgot-password">
+            <summary>{{ $t('ui.forgotPassword') }}</summary>
+            <p>{{ $t('ui.forgotPasswordUser') }}</p>
+            <p>{{ $t('ui.forgotPasswordAdmin') }}</p>
+            <code>./start.sh reset-password</code>
+          </details>
         </form>
       </main>
     </div>
@@ -316,6 +323,32 @@ async function handleLogin() {
   background: var(--bg-tertiary);
   color: var(--text-disabled);
   opacity: 1;
+}
+
+.forgot-password {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.forgot-password summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.forgot-password p {
+  margin: 8px 0 0;
+}
+
+.forgot-password code {
+  display: block;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  user-select: all;
 }
 
 .spinner {

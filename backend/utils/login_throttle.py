@@ -16,6 +16,8 @@ import threading
 import time
 from collections import deque
 
+from utils.usernames import username_key
+
 LOGIN_MAX_FAILURES = max(1, int(os.getenv("LOGIN_MAX_FAILURES", "10")))
 LOGIN_MAX_FAILURES_PER_ADDRESS = max(LOGIN_MAX_FAILURES, int(os.getenv("LOGIN_MAX_FAILURES_PER_ADDRESS", "50")))
 LOGIN_MAX_FAILURES_PER_USER = max(LOGIN_MAX_FAILURES, int(os.getenv("LOGIN_MAX_FAILURES_PER_USER", "30")))
@@ -44,7 +46,7 @@ class LoginThrottle:
     @staticmethod
     def _name(username: str) -> str:
         # A fixed-size digest, so a long user name cannot make the keys themselves large.
-        return hashlib.sha256((username or "").strip().lower().encode("utf-8")).hexdigest()[:32]
+        return hashlib.sha256(username_key(username).encode("utf-8")).hexdigest()[:32]
 
     @classmethod
     def _pair(cls, address: str, username: str) -> str:

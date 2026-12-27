@@ -4,6 +4,10 @@ Bu projedeki önemli değişiklikler bu dosyada tutulur. Sürüm numaraları [An
 
 ## [Yayımlanmadı]
 
+## [1.1.0] - 2026-12-27
+
+Uzun sohbetlerde ve küçük modellerde güvenilir yanıtlar, kelimeyle arama, koyu görünüm, telefon düzeni ve çok sayıda güvenlik iyileştirmesi. Verileriniz olduğu gibi kalır. Güncelledikten sonra bir kez yeniden giriş yapmanız gerekir.
+
 ### Yeni
 - **Koyu görünüm.** Hesap menüsünden Açık, Koyu ya da Sistem seçilir; varsayılan açık görünümdür.
 - **Telefon ve tablet düzeni.** Dar ekranda Kaynaklar, Sohbet ve Araçlar ayrı sekmelerde açılır; Ayarlar ve ana sayfa da ekrana uyar.
@@ -13,10 +17,12 @@ Bu projedeki önemli değişiklikler bu dosyada tutulur. Sürüm numaraları [An
 - Hata veren ya da yanıtsız kalan sorularda **Yeniden dene** düğmesi.
 - Yanıt yazılırken başka sohbete ya da sayfaya geçilebilir; yanıt arka planda sürer.
 - Bir projede kaynak sınırı 30'dan 100'e çıktı.
+- Unutulan yönetici parolası `./start.sh reset-password` komutuyla değiştirilir; giriş sayfasında "Parolamı unuttum" açıklaması vardır.
 
 ### Düzeltmeler
 - Uzun sohbetlerde ve çok kaynaklı sorularda "istek çok uzun" hatasıyla yanıtsız kalınması giderildi.
 - Hata veren ya da durdurulan yanıtın yazılmış kısmı ve kaynakları artık kaybolmaz; hatanın nedeni arayüz dilinde gösterilir.
+- Girişte kullanıcı adının büyük-küçük harfi önemli değildir ("Admin" ile "admin" aynı hesaptır).
 - Oturum süresi dolunca istekler hata vermek yerine oturumu kendiliğinden yeniler.
 - Model yalnızca "düşünüp" yanıt yazmadığında soru bir kez daha sorulur; hizmet yoğunken (429) kısa süre beklenip yeniden denenir.
 - Soru modele iki kez gönderilmez; bağlantı kesilince model çağrısı durdurulur.
@@ -31,6 +37,13 @@ Bu projedeki önemli değişiklikler bu dosyada tutulur. Sürüm numaraları [An
 - Arayüz testleri eklendi (`npm test`) ve GitHub denetimine katıldı.
 
 ### Güvenlik
+- Adında ters bölü işareti olan bir dosya artık proje klasörünün dışındaki bir dosyayı gösteremez; dosya adının yalnızca son bölümü alınır ve dışarı çıkan kayıtlı yollar reddedilir.
+- Web'den gelen sıkıştırılmış yanıtlar küçük parçalar halinde açılır ve boyutu her parçada denetlenir; iç içe sıkıştırılmış yanıtlar reddedilir.
+- Web aramasında ve derin araştırmada bulunan PDF'ler artık bellek ve süre sınırlı ayrı süreçte okunur.
+- İşlenmesi durdurulan dosyanın ayrıştırma süreci hemen kapatılır; önceden süre sınırına kadar çalışmayı sürdürebiliyordu.
+- Çok büyük notlarda arama artık uygulamayı bekletmez; eşleştirme ayrı iş parçacığında ve sınırlı sayıda yapılır.
+- Arayüz başka bir sitenin çerçevesi içinde açılamaz (`frame-ancestors`, `X-Frame-Options`).
+- Bilinen açığı olan arayüz paketleri (`axios`, `vue-i18n`) güncellendi; gömme ve ses servislerinde `setuptools` artık eski sürüme sabit değil.
 - Yüklenen dosyaların, web kaynaklarının ve görsellerin yolları artık yükleme klasörünün dışına çıkamaz (`safe_join`); proje silinirken klasör yolu da aynı şekilde denetlenir.
 - Derin araştırma raporlarındaki `[S1, S2]` kaynak işaretlerini çözen düzenli ifade, özel hazırlanmış metinlerde üstel sürede çalışabiliyordu; düzeltildi. Not başlığı ve markdown blok (başlık, liste, tablo) desenleri de geri izlemeye kapalı hale getirildi.
 - Oluşturulan yönetici parolası hiçbir durumda günlüğe yazılmaz; parola dosyası yazılamazsa uygulama değişikliği kaydetmeden, açıklayıcı bir hatayla durur.
@@ -107,4 +120,5 @@ Local Notebook'un ilk kararlı sürümü: bilgisayarınızda çalışan, yanıtl
 
 Local Notebook, [chatboxai/local-notebook](https://github.com/chatboxai/local-notebook) temel alınarak geliştirilmiştir (Apache-2.0); bkz. [NOTICE](https://github.com/Mehmetbal2/local-notebook/blob/main/NOTICE).
 
+[1.1.0]: https://github.com/Mehmetbal2/local-notebook/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Mehmetbal2/local-notebook/releases/tag/v1.0.0

@@ -12,6 +12,8 @@ import os
 import re
 import socket
 import time
+import zlib
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import urljoin, urlparse
@@ -479,17 +481,71 @@ def extract_html(html: str, base_url: str) -> dict:
     }
 
 
+class _BodyDecoder:
+    """Unpacks a compressed answer in pieces of at most 64 KB.
+
+    httpx unpacks whatever arrived in one go, so a few kilobytes could become hundreds of
+    megabytes before their size was looked at, and several layers multiply that. One layer
+    of gzip or deflate is what the request asks for; anything else is refused.
+    """
+
+    PIECE = 64 * 1024
+
+    def __init__(self, content_encoding: str | None):
+        layers = [part.strip().lower() for part in (content_encoding or "").split(",")]
+        layers = [part for part in layers if part and part != "identity"]
+        if len(layers) > 1 or (layers and layers[0] not in ("gzip", "x-gzip", "deflate")):
+            raise SearxngError("http", "unsupported content encoding")
+        self._gzip = bool(layers) and layers[0] != "deflate"
+        self._stream = None
+        if layers:
+            self._stream = zlib.decompressobj(31 if self._gzip else 15)
+        self._started = False
+
+    def pieces(self, data: bytes) -> Iterator[bytes]:
+        if self._stream is None:
+            yield data
+            return
+        full = False  # a full piece may leave a little output waiting inside zlib
+        try:
+            while data or full:
+                if self._stream.eof:
+                    # gzip allows several parts in a row; anything else after the end is padding.
+                    if not self._gzip or not data.startswith(b"\x1f"):
+                        return
+                    self._stream = zlib.decompressobj(31)
+                try:
+                    piece = self._stream.decompress(data, self.PIECE)
+                except zlib.error:
+                    if self._gzip or self._started:
+                        raise
+                    self._stream = zlib.decompressobj(-15)  # some servers leave the zlib header out
+                    piece = self._stream.decompress(data, self.PIECE)
+                self._started = True
+                full = len(piece) == self.PIECE
+                data = self._stream.unused_data if self._stream.eof else self._stream.unconsumed_tail
+                if piece:
+                    yield piece
+        except zlib.error as exc:
+            raise SearxngError("http", "unreadable compressed answer") from exc
+
+
 async def _download(client: httpx.AsyncClient, url: str, limit: int) -> tuple[httpx.Response, bytes]:
-    async with client.stream("GET", url) as resp:
+    async with client.stream("GET", url, headers={"Accept-Encoding": "gzip, deflate"}) as resp:
         if resp.status_code >= 400:
             raise SearxngError("http", f"HTTP {resp.status_code}", status=resp.status_code)
+        decoder = _BodyDecoder(resp.headers.get("content-encoding"))
         chunks: list[bytes] = []
-        size = 0
-        async for chunk in resp.aiter_bytes():
-            size += len(chunk)
-            if size > limit:
+        size = received = 0
+        async for raw in resp.aiter_raw():
+            received += len(raw)
+            for chunk in decoder.pieces(raw):
+                size += len(chunk)
+                if size > limit:
+                    raise SearxngError("http", "file too large")
+                chunks.append(chunk)
+            if received > limit:
                 raise SearxngError("http", "file too large")
-            chunks.append(chunk)
         return resp, b"".join(chunks)
 
 

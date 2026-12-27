@@ -9,6 +9,7 @@ the limit, so the backend process and the other users are unaffected.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import pickle
@@ -41,6 +42,10 @@ _POLL_SECONDS = 0.1
 
 class ParserLimitExceeded(UserFacingError):
     """The parser process went over its memory or time limit; the message is user-facing."""
+
+
+class ParserStopped(Exception):
+    """The job that started the parser process was cancelled."""
 
 
 def _rss_bytes(pid: int) -> Optional[int]:
@@ -106,6 +111,7 @@ def run_isolated(
     *args: Any,
     memory_mb: Optional[int] = None,
     timeout: Optional[float] = None,
+    stop: Optional[threading.Event] = None,
 ) -> Any:
     """Call `func(*args)` in a child process and return its result.
 
@@ -113,7 +119,8 @@ def run_isolated(
     picklable. Exceptions raised by `func` are raised here again (as the same
     class for built-in and this project's own exceptions, RuntimeError
     otherwise). When the child passes the memory or time limit it is killed and
-    ParserLimitExceeded is raised.
+    ParserLimitExceeded is raised. Setting `stop` from another thread kills the
+    child too (ParserStopped); coroutines use run_isolated_async instead.
 
     The child is a fresh interpreter started with `-c`, so nothing of the
     backend's own entry module runs in it.
@@ -164,6 +171,9 @@ def run_isolated(
         reader.join(_POLL_SECONDS)
         if not reader.is_alive():
             break
+        if stop is not None and stop.is_set():
+            reason = "stopped"
+            break
         rss = _rss_bytes(process.pid)
         if rss is not None and rss > memory_bytes:
             reason = "memory"
@@ -196,7 +206,37 @@ def run_isolated(
         else:
             logger.warning("Parser process exited with code %s and no result", process.returncode)
             raise UserFacingError(ui_msg("parser_failed", code=process.returncode))
+    if reason == "stopped":
+        logger.info("Parser process stopped: its job was cancelled (%s)", getattr(func, "__name__", func))
+        raise ParserStopped("cancelled")
     logger.warning("Parser process stopped: %s limit (%s)", reason, getattr(func, "__name__", func))
     if reason == "time":
         raise ParserLimitExceeded(ui_msg("parser_time_limit", limit=max(1, int(limit_seconds) // 60)))
     raise ParserLimitExceeded(ui_msg("parser_memory_limit", limit=memory_bytes // (1024 * 1024)))
+
+
+async def run_isolated_async(
+    func: Callable[..., Any],
+    *args: Any,
+    memory_mb: Optional[int] = None,
+    timeout: Optional[float] = None,
+) -> Any:
+    """run_isolated for coroutines: cancelling the caller stops the child process.
+
+    `asyncio.to_thread` alone goes on after a cancellation. The parser then kept its memory
+    and processor for up to the full time limit while the queue already started the next
+    job, so stopping and restarting a large document piled up processes. Here the caller
+    ends only after the child is gone, which also keeps its place in the queue taken.
+    """
+    stop = threading.Event()
+    work = asyncio.ensure_future(
+        asyncio.to_thread(run_isolated, func, *args, memory_mb=memory_mb, timeout=timeout, stop=stop)
+    )
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        stop.set()
+        await asyncio.wait({work}, timeout=15)
+        if work.done() and not work.cancelled():
+            work.exception()  # already handled: the job was cancelled
+        raise
