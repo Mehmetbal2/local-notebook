@@ -1,11 +1,8 @@
 import asyncio
-import fcntl
 import logging
 import os
-import signal
 import socket
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -18,6 +15,7 @@ from paths import PROJECT_ROOT, get_data_dir
 from utils.arabic_text import normalize_arabic_for_embedding
 from utils.errors import UserFacingError, service_error
 from utils.i18n import msg as ui_msg
+from utils.process import detached_popen_kwargs, file_lock, pid_is_alive, project_python, terminate_pid
 
 logger = logging.getLogger("embedding_service")
 
@@ -57,11 +55,7 @@ def _embedding_log_file() -> Path:
 
 
 def _pid_is_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
+    return pid_is_alive(pid)
 
 
 def _running_pid(pid_file: Path) -> int | None:
@@ -95,83 +89,68 @@ def _default_local_model_dir() -> Path:
 
 
 def _terminate_pid(pid: int) -> None:
-    try:
-        os.kill(pid, signal.SIGTERM)
-        for _ in range(20):
-            time.sleep(0.15)
-            if not _pid_is_alive(pid):
-                break
-        else:
-            os.kill(pid, signal.SIGKILL)
-    except OSError:
-        pass
+    terminate_pid(pid)
 
 
 def _spawn_local_embedding_process(port: int) -> tuple[int | None, str | None]:
-    lock_path = _embedding_lock_file()
-    with open(lock_path, "w") as lock_fp:
-        fcntl.flock(lock_fp, fcntl.LOCK_EX)
-        try:
-            pid_file = _embedding_pid_file()
-            port_file = _embedding_port_file()
-            existing_pid = _running_pid(pid_file)
-            if existing_pid is not None:
-                recorded_port = _running_port()
-                if recorded_port == port or (recorded_port is None and _is_port_bound(port)):
-                    if recorded_port is None:
-                        port_file.write_text(f"{port}\n")
-                    return existing_pid, None
-                logger.info(
-                    "Local embedding service PID %s is running on port %s, restarting on port %s...",
-                    existing_pid,
-                    recorded_port,
-                    port,
-                )
-                _terminate_pid(existing_pid)
-                pid_file.unlink(missing_ok=True)
-                port_file.unlink(missing_ok=True)
+    with file_lock(_embedding_lock_file()):
+        pid_file = _embedding_pid_file()
+        port_file = _embedding_port_file()
+        existing_pid = _running_pid(pid_file)
+        if existing_pid is not None:
+            recorded_port = _running_port()
+            if recorded_port == port or (recorded_port is None and _is_port_bound(port)):
+                if recorded_port is None:
+                    port_file.write_text(f"{port}\n")
+                return existing_pid, None
+            logger.info(
+                "Local embedding service PID %s is running on port %s, restarting on port %s...",
+                existing_pid,
+                recorded_port,
+                port,
+            )
+            _terminate_pid(existing_pid)
+            pid_file.unlink(missing_ok=True)
+            port_file.unlink(missing_ok=True)
 
-            if _is_port_bound(port):
-                return -1, None
+        if _is_port_bound(port):
+            return -1, None
 
-            model_env = os.getenv("MODEL", "").strip()
-            default_model_dir = _default_local_model_dir()
-            if not model_env and not (default_model_dir / "config.json").exists():
-                err = ui_msg("local_model_dir_missing", path=str(default_model_dir))
-                logger.warning(err)
-                return None, err
+        model_env = os.getenv("MODEL", "").strip()
+        default_model_dir = _default_local_model_dir()
+        if not model_env and not (default_model_dir / "config.json").exists():
+            err = ui_msg("local_model_dir_missing", path=str(default_model_dir))
+            logger.warning(err)
+            return None, err
 
-            server_dir = PROJECT_ROOT / "services" / "embedding"
-            server_script = server_dir / "server.py"
-            if not server_script.exists():
-                err = f"Local embedding server script not found at {server_script}"
-                logger.warning(err)
-                return None, err
+        server_dir = PROJECT_ROOT / "services" / "embedding"
+        server_script = server_dir / "server.py"
+        if not server_script.exists():
+            err = f"Local embedding server script not found at {server_script}"
+            logger.warning(err)
+            return None, err
 
-            venv_python = PROJECT_ROOT / ".venv" / "bin" / "python"
-            python_bin = str(venv_python) if venv_python.exists() else sys.executable
+        python_bin = project_python(PROJECT_ROOT)
 
-            env = os.environ.copy()
-            env["PORT"] = str(port)
-            env.setdefault("LOCAL_NOTEBOOK_DATA_DIR", str(get_data_dir()))
+        env = os.environ.copy()
+        env["PORT"] = str(port)
+        env.setdefault("LOCAL_NOTEBOOK_DATA_DIR", str(get_data_dir()))
 
-            log_file = _embedding_log_file()
-            with open(log_file, "ab") as log_fp, open(os.devnull, "rb") as devnull_fp:
-                proc = subprocess.Popen(
-                    [python_bin, "server.py"],
-                    cwd=str(server_dir),
-                    stdin=devnull_fp,
-                    stdout=log_fp,
-                    stderr=subprocess.STDOUT,
-                    env=env,
-                    start_new_session=True,
-                )
-            pid_file.write_text(f"{proc.pid}\n")
-            port_file.write_text(f"{port}\n")
-            logger.info("Started local embedding service (PID %s) on port %s", proc.pid, port)
-            return proc.pid, None
-        finally:
-            fcntl.flock(lock_fp, fcntl.LOCK_UN)
+        log_file = _embedding_log_file()
+        with open(log_file, "ab") as log_fp, open(os.devnull, "rb") as devnull_fp:
+            proc = subprocess.Popen(
+                [python_bin, "server.py"],
+                cwd=str(server_dir),
+                stdin=devnull_fp,
+                stdout=log_fp,
+                stderr=subprocess.STDOUT,
+                env=env,
+                **detached_popen_kwargs(),
+            )
+        pid_file.write_text(f"{proc.pid}\n")
+        port_file.write_text(f"{port}\n")
+        logger.info("Started local embedding service (PID %s) on port %s", proc.pid, port)
+        return proc.pid, None
 
 
 def stop_local_embedding_service(respect_pinned: bool = True) -> None:
@@ -179,23 +158,18 @@ def stop_local_embedding_service(respect_pinned: bool = True) -> None:
         logger.info("Skipping stop_local_embedding_service because START_EMBEDDING=1 is set")
         return
 
-    lock_path = _embedding_lock_file()
-    with open(lock_path, "w") as lock_fp:
-        fcntl.flock(lock_fp, fcntl.LOCK_EX)
+    with file_lock(_embedding_lock_file()):
+        pid_file = _embedding_pid_file()
+        port_file = _embedding_port_file()
+        pid = _running_pid(pid_file)
+        if pid is not None:
+            logger.info("Stopping local embedding service (PID %s)...", pid)
+            _terminate_pid(pid)
         try:
-            pid_file = _embedding_pid_file()
-            port_file = _embedding_port_file()
-            pid = _running_pid(pid_file)
-            if pid is not None:
-                logger.info("Stopping local embedding service (PID %s)...", pid)
-                _terminate_pid(pid)
-            try:
-                pid_file.unlink(missing_ok=True)
-                port_file.unlink(missing_ok=True)
-            except OSError:
-                pass
-        finally:
-            fcntl.flock(lock_fp, fcntl.LOCK_UN)
+            pid_file.unlink(missing_ok=True)
+            port_file.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _tail_embedding_log(lines: int = 5) -> str:

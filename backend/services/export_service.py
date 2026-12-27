@@ -854,9 +854,12 @@ class ExportService:
 
         try:
             import pypandoc
-            bundled = os.path.join(os.path.dirname(pypandoc.__file__), 'files', 'pandoc')
-            if os.path.exists(bundled):
-                candidates.append(bundled)
+            files_dir = os.path.join(os.path.dirname(pypandoc.__file__), 'files')
+            for name in ('pandoc.exe', 'pandoc') if os.name == 'nt' else ('pandoc',):
+                bundled = os.path.join(files_dir, name)
+                if os.path.exists(bundled):
+                    candidates.append(bundled)
+                    break
         except Exception:
             pass
 
@@ -931,7 +934,7 @@ class ExportService:
             md_file.write(markdown_content)
             md_path = md_file.name
 
-        docx_path = md_path.replace('.md', '.docx')
+        docx_path = os.path.splitext(md_path)[0] + '.docx'
 
         try:
             # Images are dropped before pandoc writes the DOCX. Otherwise a Markdown image such

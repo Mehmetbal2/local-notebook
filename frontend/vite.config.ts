@@ -20,6 +20,11 @@ export default defineConfig({
   preview: { headers },
   server: {
     headers,
+    // Extra host names the dev server answers to (e.g. the computer name when opened from the LAN).
+    // Set by start.ps1; IP addresses and localhost are always allowed.
+    ...(process.env.VITE_ALLOWED_HOSTS
+      ? { allowedHosts: process.env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean) }
+      : {}),
     proxy: {
       // xfwd adds X-Forwarded-For, so the backend (which trusts it only from this
       // machine) sees each user's own address, e.g. for the sign-in attempt limit.

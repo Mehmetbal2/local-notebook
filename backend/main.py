@@ -39,6 +39,15 @@ os.environ.setdefault("HF_HOME", str(_models_cache_dir / "huggingface"))
 os.environ.setdefault("MODELSCOPE_CACHE", str(_models_cache_dir / "modelscope"))
 os.environ.setdefault("TORCH_HOME", str(_models_cache_dir / "torch"))
 
+# On Windows, stdout/stderr redirected to a log file use the ANSI code page (e.g. cp1254),
+# which cannot encode Arabic or Chinese file names and would crash logging. Force UTF-8.
+if os.name == "nt":
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except Exception:
+            pass
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)-8s  %(name)s  %(message)s",

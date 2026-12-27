@@ -21,8 +21,11 @@ mcp>=1,<2
 jsonschema>=4.25.1
 
 # ── Vector DB ─────────────────────────────────────────────────────────────────
-# Only the pymilvus client is installed; the server is the standalone Milvus from docker-compose (image: milvusdb/milvus)
+# pymilvus is the client. Local mode stores vectors in local-notebook-data/milvus.db through
+# Milvus Lite 3.x, which is pure Python and runs on Windows, macOS and Linux. pymilvus only pulls
+# milvus-lite in automatically on non-Windows systems, so it is listed explicitly here.
 pymilvus==2.5.6
+milvus-lite>=3.2.2
 
 # ── HTTP Client ──────────────────────────────────────────────────────────────
 httpx==0.28.1
@@ -49,6 +52,9 @@ loguru>=0.6.0,<0.8
 
 # ── Typing ───────────────────────────────────────────────────────────────────
 typing-extensions>=4.15.0
+
+# ── Windows ──────────────────────────────────────────────────────────────────
+tzdata; sys_platform == "win32"   # IANA time zones for zoneinfo (Windows has no system tz database)
 
 # ── Dev / Test (Optional) ─────────────────────────────────────────────────────
 # fpdf2==2.8.3  # used to create sample PDF files

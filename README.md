@@ -104,6 +104,8 @@ macOS'ta Finder'dan çift tıklayarak da kullanabilirsiniz:
 
 Komut satırından: `./start.sh up -d` (başlat), `./start.sh restart`, `./start.sh status`, `./start.sh logs -f`, `./start.sh down` (durdur).
 
+**Windows'ta** `Local-Notebook.bat` dosyasını çift tıklayın (ya da PowerShell'de `.\start.ps1 up -d`). İlk çalıştırmada Python, Node.js ve tüm paketler proje klasörünün içine kurulur. `Yeniden Başlat.bat` ve `Durdur.bat` da vardır. Ayrıntılar ve ağdaki diğer cihazlardan erişim için: [WINDOWS.md](./WINDOWS.md).
+
 ## İlk yapılandırma
 
 **Ayarlar** sayfasından:

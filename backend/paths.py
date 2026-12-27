@@ -1,11 +1,25 @@
 import logging
 import os
+import re
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BACKEND_DIR.parent
+
+
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def _looks_absolute(raw: str) -> bool:
+    """True for absolute paths written on any OS.
+
+    On Windows, a POSIX path such as ``/Users/me/...`` (stored on a Mac) is not
+    "absolute" for pathlib because it has no drive; treat it as absolute anyway so it
+    is rebased instead of being glued onto the project root.
+    """
+    return raw.startswith(("/", "\\")) or bool(_WINDOWS_DRIVE_RE.match(raw)) or Path(raw).is_absolute()
 
 
 def _resolve_from_root(raw_path: str | Path) -> Path:
@@ -83,7 +97,7 @@ def get_database_url() -> str:
 
     if raw.startswith("sqlite") and "///" in raw:
         prefix, db_path_str = raw.split("///", 1)
-        if not db_path_str.startswith("/"):
+        if not _looks_absolute(db_path_str):
             resolved_db = _resolve_from_root(db_path_str)
             resolved_db.parent.mkdir(parents=True, exist_ok=True)
             return f"{prefix}///{resolved_db.as_posix()}"
@@ -155,7 +169,7 @@ def resolve_stored_path(
     candidate = Path(raw_str)
 
     # 1. Relative path -> resolve against PROJECT_ROOT, then DATA_DIR, then UPLOAD_DIR
-    if not candidate.is_absolute():
+    if not _looks_absolute(raw_str):
         for base in (PROJECT_ROOT, get_data_dir(), get_upload_dir(), BACKEND_DIR):
             resolved = (base / candidate).resolve()
             if resolved.exists():
@@ -163,7 +177,7 @@ def resolve_stored_path(
         return (PROJECT_ROOT / candidate).resolve().as_posix()
 
     # 2. Absolute path that exists on this machine
-    if candidate.exists():
+    if candidate.is_absolute() and candidate.exists():
         return candidate.resolve().as_posix()
 
     # 3. Absolute path from a moved project directory or another machine -> rebase

@@ -71,7 +71,12 @@ def _embedding_dim(m: SentenceTransformer) -> int | None:
 async def lifespan(app: FastAPI):
     global model, device
     model_path = Path(MODEL_NAME)
-    if (MODEL_NAME == str(_DEFAULT_MODEL_DIR) or MODEL_NAME.startswith(("/", "./", "../"))) and not model_path.exists():
+    looks_like_path = (
+        MODEL_NAME == str(_DEFAULT_MODEL_DIR)
+        or os.path.isabs(MODEL_NAME)
+        or MODEL_NAME.startswith(("/", "./", "../", ".\\", "..\\"))
+    )
+    if looks_like_path and not model_path.exists():
         raise RuntimeError(f"Local embedding model directory not found: {model_path.resolve()}")
     device = _detect_device()
     logger.info(f"Loading model '{MODEL_NAME}' on device '{device}' ...")

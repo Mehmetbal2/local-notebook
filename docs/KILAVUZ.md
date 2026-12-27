@@ -95,6 +95,8 @@ flowchart TB
 
 `start.sh` bu parçaları sırayla başlatır, durumlarını gösterir ve durdurur (`up`, `down`, `restart`, `status`, `logs`). Yerel gömme servisini, Ayarlar'da kayıtlı yerel adresin portunda başlatır; böylece arka uç ile servis aynı portu kullanır.
 
+Windows'ta aynı işi `start.ps1` yapar (aynı komutlar, ek olarak `install` ve `lan on|off`); çift tıklamak için `Local-Notebook.bat`. Ayrıntılar: [WINDOWS.md](../WINDOWS.md).
+
 **Açılışta arka uç sırasıyla şunları yapar:**
 
 1. Bekleyen bir geri yükleme varsa uygular (önce mevcut verinin güvenlik kopyasını alır).
